@@ -11,8 +11,13 @@ import pytest
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_NAME
-from homeassistant.core import HomeAssistant, State
+from homeassistant.const import (
+    CONF_NAME,
+    EVENT_HOMEASSISTANT_FINAL_WRITE,
+    EVENT_HOMEASSISTANT_STARTED,
+    EVENT_HOMEASSISTANT_STOP,
+)
+from homeassistant.core import CoreState, HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -690,10 +695,10 @@ async def test_reload_window_changed_meanwhile(
     assert await hass.config_entries.async_unload(room.entry_id)
     await _advance(hass, freezer, 1)
     await _set(hass, WINDOW, "closed")
-    await _set(hass, WINDOW, "tilted")
+    await _set(hass, WINDOW, "open")  # dieselbe Stellung, aber neu geöffnet
     await _start(hass, room)
     assert hass.states.get(REMINDER).state == "off"
-    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=41)
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=21)
     assert len(notify_calls) == 1
 
 
@@ -726,16 +731,223 @@ async def test_reload_window_without_value(
     assert len(notify_calls) == 1
 
 
-async def test_remove_room_drops_snapshot(hass: HomeAssistant) -> None:
+async def test_remove_room_drops_snapshot(hass: HomeAssistant, hass_storage: dict) -> None:
     _states(hass, window="open")
     room = _room(hass)
     await _start(hass, room)
     assert await hass.config_entries.async_unload(room.entry_id)
     assert room.entry_id in hass.data[DATA_SNAPSHOTS]
+    assert f"{DOMAIN}.{room.entry_id}" in hass_storage
 
     assert await hass.config_entries.async_remove(room.entry_id)
     await hass.async_block_till_done()
     assert room.entry_id not in hass.data[DATA_SNAPSHOTS]
+    assert f"{DOMAIN}.{room.entry_id}" not in hass_storage
+
+
+# ----------------------------------------------------------------------
+# Neustart
+# ----------------------------------------------------------------------
+
+
+def _stored(hass_storage: dict, room: MockConfigEntry) -> dict:
+    return hass_storage[f"{DOMAIN}.{room.entry_id}"]["data"]
+
+
+def _put_stored(hass_storage: dict, room: MockConfigEntry, data: dict) -> None:
+    key = f"{DOMAIN}.{room.entry_id}"
+    hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": data}
+
+
+async def _restart(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, room: MockConfigEntry, minutes: float
+) -> None:
+    """Neustart nachstellen: Raum entladen, Stand im Speicher weg, nur die Datei bleibt."""
+    assert await hass.config_entries.async_unload(room.entry_id)
+    hass.data[DATA_SNAPSHOTS].clear()
+    await _advance(hass, freezer, minutes)
+
+
+async def test_restart_keeps_reminder_state(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    hass_storage: dict,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Neustart: keine neue erste Erinnerung, die Wiederholung läuft weiter."""
+    caplog.set_level(logging.INFO)
+    _states(hass)
+    _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 30)
+    assert len(notify_calls) == 1
+    await _advance(hass, freezer, 5)
+
+    await _restart(hass, freezer, room, 3)
+    stored = _stored(hass_storage, room)
+    assert dt_util.parse_datetime(stored["saved_at"]) == START + timedelta(minutes=35)
+    assert stored["windows"][WINDOW]["reminders"] == 1
+    # Nach dem Start meldet der Sensor dieselbe Stellung neu
+    hass.states.async_set(WINDOW, "tilted", {"friendly_name": "Fenster Bad"}, force_update=True)
+    await _start(hass, room)
+    assert "nach Neustart übernommen" in caplog.text
+    assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["reasons"] == {
+        WINDOW: "tilted for more than 30 min; no conditions"
+    }
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
+
+    await _advance(hass, freezer, 7)
+    assert len(notify_calls) == 2
+    assert "has been tilted for 45 min" in notify_calls[1].data["message"]
+
+
+async def test_restart_after_long_downtime(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls, hass_storage: dict
+) -> None:
+    """HA länger aus: Stand verworfen, das Fenster gilt als offen seit dem Start."""
+    _states(hass)
+    _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 30)
+    assert len(notify_calls) == 1
+
+    await _restart(hass, freezer, room, 20)
+    hass.states.async_set(WINDOW, "tilted", {"friendly_name": "Fenster Bad"}, force_update=True)
+    await _start(hass, room)
+    assert hass.states.get(REMINDER).state == "off"
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=80)
+
+
+async def test_restart_window_reports_later(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls, hass_storage: dict
+) -> None:
+    """Sensor beim Start noch nicht da: Stand wird übernommen, wenn er sich meldet.
+
+    Meldet er eine andere Stellung, gilt er als neu geöffnet bzw. zu.
+    """
+    _states(hass)
+    _settings(hass)
+    room = _room(hass, **{CONF_WINDOWS: [WINDOW, DOOR]})
+    await _start(hass, room)
+    await _set(hass, WINDOW, "open")
+    await _set(hass, DOOR, "on")
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 2
+
+    await _restart(hass, freezer, room, 2)
+    hass.states.async_remove(WINDOW)
+    hass.states.async_remove(DOOR)
+    await _start(hass, room)
+    assert hass.states.get(REMINDER).state == "off"
+
+    await _set(hass, WINDOW, "open")
+    await _set(hass, DOOR, "off")
+    await _set(hass, DOOR, "on")
+    assert hass.states.get(REMINDER).attributes["windows"] == [WINDOW]
+    # Fenster: Wiederholung 10 + 15 = 25 min; Tür: neu offen seit 12 min, 12 + 10 = 22 min
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=22)
+    assert len(notify_calls) == 2
+
+
+async def test_state_saved_on_change_and_at_stop(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls, hass_storage: dict
+) -> None:
+    """Änderungen werden verzögert gespeichert, beim Anhalten mit der Uhrzeit des Anhaltens.
+
+    Während HA anhält, wird nicht mehr erinnert.
+    """
+    _states(hass)
+    _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 1)
+    stored = _stored(hass_storage, room)
+    assert dt_util.parse_datetime(stored["saved_at"]) == START + timedelta(minutes=1)
+    window = stored["windows"][WINDOW]
+    assert dt_util.parse_datetime(window.pop("since")) == START
+    assert window == {
+        "level": "tilted",
+        "reminders": 0,
+        "reminded_at": None,
+        "rain_reminded": False,
+        "reason": None,
+    }
+
+    await _advance(hass, freezer, 14)
+    hass.set_state(CoreState.stopping)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await _set(hass, WINDOW, "open")  # 15 min offen: fällig, aber HA hält an
+    hass.set_state(CoreState.final_write)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    hass.set_state(CoreState.running)
+    stored = _stored(hass_storage, room)
+    assert dt_util.parse_datetime(stored["saved_at"]) == START + timedelta(minutes=15)
+    assert stored["windows"][WINDOW]["level"] == "open"
+    assert len(notify_calls) == 0
+
+
+async def test_reminds_only_after_start(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls, hass_storage: dict
+) -> None:
+    """Während HA startet, fällig gewordene Erinnerungen kommen, sobald HA läuft."""
+    _states(hass, window="open")
+    _settings(hass)
+    room = _room(hass)
+    _put_stored(
+        hass_storage,
+        room,
+        {
+            "saved_at": (START - timedelta(minutes=2)).isoformat(),
+            "windows": {
+                WINDOW: {
+                    "level": "open",
+                    "since": (START - timedelta(minutes=20)).isoformat(),
+                    "reminders": 0,
+                    "reminded_at": None,
+                    "rain_reminded": False,
+                    "reason": None,
+                }
+            },
+        },
+    )
+    hass.set_state(CoreState.not_running)
+    await _start(hass, room)
+    assert len(notify_calls) == 0
+    assert hass.states.get(REMINDER).state == "off"
+
+    hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(notify_calls) == 1
+    assert "has been open for 20 min" in notify_calls[0].data["message"]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"saved_at": "kaputt", "windows": {}},
+        {"saved_at": None, "windows": {}},
+        {"saved_at": START.isoformat(), "windows": {WINDOW: {"level": "zu"}}},
+        {"saved_at": START.isoformat(), "windows": []},
+    ],
+)
+async def test_restart_unreadable_state(
+    hass: HomeAssistant, notify_calls, hass_storage: dict, data: dict
+) -> None:
+    """Datei nicht lesbar: Fenster gilt als offen seit dem Start."""
+    _states(hass, window="open")
+    room = _room(hass)
+    _put_stored(hass_storage, room, data)
+    await _start(hass, room)
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=10)
 
 
 # ----------------------------------------------------------------------

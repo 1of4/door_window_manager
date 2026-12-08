@@ -16,9 +16,16 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigEntryChange,
 )
-from homeassistant.const import ATTR_ENTITY_ID, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    EVENT_HOMEASSISTANT_STOP,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import (
     CALLBACK_TYPE,
+    CoreState,
     Event,
     EventStateChangedData,
     HomeAssistant,
@@ -31,6 +38,8 @@ from homeassistant.helpers.event import (
     async_track_point_in_time,
     async_track_state_change_event,
 )
+from homeassistant.helpers.start import async_at_started
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
@@ -58,6 +67,9 @@ from .const import (
     LOGGER,
     REASON_RAIN,
     REASON_TIMER,
+    RESTART_MAX_DOWNTIME,
+    STORAGE_SAVE_DELAY,
+    STORAGE_VERSION,
     WINDOW_OPEN,
     WINDOW_TILTED,
 )
@@ -85,6 +97,22 @@ def _level_key(level: WindowLevel) -> str:
 
 def _minutes(delta: timedelta) -> int:
     return int(delta.total_seconds() // 60)
+
+
+_LEVELS = {WINDOW_OPEN: WindowLevel.OPEN, WINDOW_TILTED: WindowLevel.TILTED}
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _time(value: str | None) -> datetime | None:
+    """Zeit aus der gespeicherten Datei; ValueError, wenn sie sich nicht lesen lässt."""
+    if value is None:
+        return None
+    if (parsed := dt_util.parse_datetime(value)) is None:
+        raise ValueError(value)
+    return dt_util.as_utc(parsed)
 
 
 def window_level(state: State | None) -> WindowLevel | None:
@@ -128,16 +156,48 @@ class WindowWatch:
 
 @dataclass
 class RoomSnapshot:
-    """Stand der offenen Fenster eines Raums beim Entladen."""
+    """Stand der offenen Fenster eines Raums beim Entladen oder vor einem Neustart."""
 
     saved_at: datetime
     windows: dict[str, WindowWatch]
+    restarted: bool = False  # aus der Datei gelesen (nach einem Neustart)
 
 
 # Stand beim Entladen je Raum (Eintrags-ID), damit ein Neuladen (z. B. nach *Konfigurieren*)
-# keine schon verschickte Erinnerung wiederholt. Nur im Speicher: übersteht keinen Neustart.
-# Wird beim nächsten Laden des Raums oder beim Löschen des Eintrags entfernt.
+# keine schon verschickte Erinnerung wiederholt. Wird beim nächsten Laden des Raums oder
+# beim Löschen des Eintrags entfernt. Für einen Neustart steht derselbe Stand in der Datei.
 DATA_SNAPSHOTS: HassKey[dict[str, RoomSnapshot]] = HassKey(f"{DOMAIN}_snapshots")
+
+
+def room_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """Datei mit dem Stand der offenen Fenster eines Raums."""
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}")
+
+
+def _parse_snapshot(data: dict[str, Any] | None) -> RoomSnapshot | None:
+    """Gespeicherten Stand lesen; None ohne Datei oder wenn sie sich nicht lesen lässt."""
+    if data is None:
+        return None
+    try:
+        saved_at = _time(data["saved_at"])
+        windows = {
+            entity_id: WindowWatch(
+                entity_id,
+                level=_LEVELS[window["level"]],
+                since=_time(window["since"]),
+                reminders=int(window["reminders"]),
+                reminded_at=_time(window["reminded_at"]),
+                rain_reminded=bool(window["rain_reminded"]),
+                reason=window["reason"],
+            )
+            for entity_id, window in data["windows"].items()
+        }
+    except (AttributeError, KeyError, TypeError, ValueError) as err:
+        LOGGER.warning("Gespeicherter Stand nicht lesbar, wird verworfen: %r", err)
+        return None
+    if saved_at is None:
+        return None
+    return RoomSnapshot(saved_at, windows, restarted=True)
 
 
 class RoomManager:
@@ -178,23 +238,36 @@ class RoomManager:
         self._listeners: list[CALLBACK_TYPE] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_timer: CALLBACK_TYPE | None = None
+        self._store = room_store(hass, entry.entry_id)
+        self._snapshot: RoomSnapshot | None = None  # noch nicht übernommener Stand
+        self._saved: dict[str, Any] | None = None  # zuletzt gespeicherte Fenster
 
     # ------------------------------------------------------------------
     # Lebenszyklus
     # ------------------------------------------------------------------
+
+    async def async_load(self) -> None:
+        """Gemerkten Stand holen: beim Neuladen aus dem Speicher, nach einem Neustart aus der Datei.
+
+        Vor dem Anlegen der Entitäten aufrufen, damit kein Speichern dazwischenkommt.
+        """
+        self._snapshot = self.hass.data.get(DATA_SNAPSHOTS, {}).pop(self.entry.entry_id, None)
+        if self._snapshot is None:
+            self._snapshot = _parse_snapshot(await self._store.async_load())
 
     async def async_start(self) -> None:
         """Texte laden, offene Fenster übernehmen, Listener registrieren."""
         self._texts = await async_get_translations(
             self.hass, self.hass.config.language, "notification", [DOMAIN]
         )
-        snapshot = self.hass.data.get(DATA_SNAPSHOTS, {}).pop(self.entry.entry_id, None)
         for watch in self.windows.values():
             state = self.hass.states.get(watch.entity_id)
+            if state is None:
+                continue  # Sensor noch nicht da: wird übernommen, sobald er sich meldet
             level = window_level(state)
-            if self._restore(watch, snapshot, state, level):
+            if self._restore(watch, state, level):
                 continue
-            if state is not None and level not in (None, WindowLevel.CLOSED):
+            if level not in (None, WindowLevel.CLOSED):
                 # Offen seit der letzten Änderung (nach einem Neustart: seit dem Start)
                 self._opened(watch, level, state.last_changed)
         if self.windows:
@@ -222,7 +295,13 @@ class RoomManager:
                 self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._async_entry_changed
             )
         )
-        self._async_check()
+        self._unsubs.append(
+            self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_hass_stop)
+        )
+        # Erst erinnern, wenn HA läuft: beim Start fehlen sonst evtl. noch die Handys.
+        # Läuft HA schon (Neuladen), sofort.
+        self._unsubs.append(async_at_started(self.hass, self._async_check))
+        self._notify()
 
     @callback
     def _async_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
@@ -244,22 +323,57 @@ class RoomManager:
             {entity_id: replace(w) for entity_id, w in self.windows.items() if w.is_open},
         )
 
-    def _restore(
-        self,
-        watch: WindowWatch,
-        snapshot: RoomSnapshot | None,
-        state: State | None,
-        level: WindowLevel | None,
-    ) -> bool:
-        """Stand von vor dem Neuladen übernehmen, wenn sich der Sensor seitdem nicht geändert hat.
+    async def async_save(self) -> None:
+        """Stand sofort in die Datei schreiben (beim Entladen)."""
+        await self._store.async_save(self._store_data())
 
-        Die Termine werden mit den aktuellen Zeiten neu berechnet: ab dem Öffnen oder, wenn
-        schon erinnert wurde, ab der letzten Erinnerung.
+    @callback
+    def _async_hass_stop(self, _: Event) -> None:
+        """HA hält an: Stand mit der Uhrzeit des Anhaltens speichern (beim letzten Schreiben)."""
+        self._store.async_delay_save(self._store_data)
+
+    @callback
+    def _async_save_changes(self) -> None:
+        """Stand speichern, wenn sich an den offenen Fenstern etwas geändert hat."""
+        windows = self._windows_data()
+        if windows != self._saved:
+            self._saved = windows
+            self._store.async_delay_save(self._store_data, STORAGE_SAVE_DELAY)
+
+    def _store_data(self) -> dict[str, Any]:
+        return {"saved_at": dt_util.utcnow().isoformat(), "windows": self._windows_data()}
+
+    def _windows_data(self) -> dict[str, Any]:
+        return {
+            w.entity_id: {
+                "level": _level_key(w.level),
+                "since": _iso(w.since),
+                "reminders": w.reminders,
+                "reminded_at": _iso(w.reminded_at),
+                "rain_reminded": w.rain_reminded,
+                "reason": w.reason,
+            }
+            for w in self.windows.values()
+            if w.is_open
+        }
+
+    def _restore(self, watch: WindowWatch, state: State, level: WindowLevel | None) -> bool:
+        """Gemerkten Stand eines Fensters übernehmen, wenn er noch stimmt.
+
+        Neuladen: wenn sich der Sensor seitdem nicht geändert hat. Neustart: wenn er
+        dieselbe Stellung meldet (oder keinen Wert) und HA nur kurz aus war. Jedes Fenster
+        wird nur einmal geprüft. Die Termine werden mit den aktuellen Zeiten neu berechnet:
+        ab dem Öffnen oder, wenn schon erinnert wurde, ab der letzten Erinnerung.
         """
-        if snapshot is None or state is None:
+        snapshot = self._snapshot
+        if snapshot is None or (old := snapshot.windows.pop(watch.entity_id, None)) is None:
             return False
-        old = snapshot.windows.get(watch.entity_id)
-        if old is None or state.last_changed > snapshot.saved_at or level not in (None, old.level):
+        if level not in (None, old.level):
+            return False
+        if snapshot.restarted:
+            if dt_util.utcnow() - snapshot.saved_at > RESTART_MAX_DOWNTIME:
+                return False
+        elif state.last_changed > snapshot.saved_at:
             return False
         watch.level = old.level
         watch.since = old.since
@@ -272,10 +386,12 @@ class RoomManager:
             watch.due = old.since + self.durations[old.level] if old.since else None
         else:
             watch.due = old.reminded_at + self.repeat if self.repeat else None
-        LOGGER.debug(
-            "%s: %s übernommen (%s Erinnerung(en)), nächste ab %s",
+        LOGGER.info(
+            "%s: %s %s übernommen (%s, %s Erinnerung(en)), nächste ab %s",
             self.name,
             watch.entity_id,
+            "nach Neustart" if snapshot.restarted else "beim Neuladen",
+            _level_key(watch.level),
             watch.reminders,
             watch.due,
         )
@@ -322,8 +438,8 @@ class RoomManager:
         return {
             w.entity_id: {
                 "state": _level_key(w.level),
-                "since": w.since.isoformat() if w.since else None,
-                "due": w.due.isoformat() if w.due else None,
+                "since": _iso(w.since),
+                "due": _iso(w.due),
                 "reminders": w.reminders,
             }
             for w in self.windows.values()
@@ -385,7 +501,12 @@ class RoomManager:
     @callback
     def _async_window_changed(self, event: Event[EventStateChangedData]) -> None:
         watch = self.windows[event.data["entity_id"]]
-        level = window_level(event.data["new_state"])
+        new_state = event.data["new_state"]
+        level = window_level(new_state)
+        if new_state is not None and self._restore(watch, new_state, level):
+            # Sensor war beim Start noch nicht da und meldet sich jetzt
+            self._async_check()
+            return
         if level is None:
             # Ohne Wert bleibt die letzte bekannte Stellung (auch ein laufender Timer).
             if not watch.lost:
@@ -449,9 +570,13 @@ class RoomManager:
         """Fällige Erinnerungen senden und den nächsten Termin planen.
 
         Läuft bei jeder Änderung eines Fensters, einer Temperatur, der Heizung
-        oder des Regens und zu jedem Termin.
+        oder des Regens und zu jedem Termin. Solange HA startet oder anhält, wird nur
+        angezeigt; der Start holt die Prüfung nach.
         """
         self._cancel_timer()
+        if self.hass.state is not CoreState.running:
+            self._notify()
+            return
         now = dt_util.now()
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
         checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
@@ -482,6 +607,7 @@ class RoomManager:
             self._unsub_timer = async_track_point_in_time(
                 self.hass, self._async_check, min(upcoming)
             )
+        self._async_save_changes()
         self._notify()
 
     def _timer_reason(

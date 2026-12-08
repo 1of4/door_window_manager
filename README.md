@@ -175,12 +175,19 @@ logger:
   verschickte Erinnerung kommt nicht noch einmal. Geänderte Zeiten gelten sofort, gerechnet ab
   dem Öffnen bzw. ab der letzten Erinnerung. Hat sich ein Fenster geändert, während der Raum
   nicht geladen war (z. B. deaktiviert), beginnt sein Timer ab dieser Änderung.
-- Nach einem Neustart von Home Assistant gilt ein offenes Fenster als offen seit dem Start.
+- Auch ein Neustart von Home Assistant setzt nichts zurück: Jeder Raum speichert den Stand seiner
+  offenen Fenster in `.storage/door_window_manager.<Eintrags-ID>` (bei Änderungen nach 10 s und
+  beim Herunterfahren). Nach dem Start wird er übernommen, wenn das Fenster dieselbe Stellung
+  meldet (oder noch keinen Wert hat) und Home Assistant höchstens 15 min aus war. Meldet sich ein
+  Sensor erst nach dem Start, wird sein Stand übernommen, sobald er sich meldet. Sonst gilt ein
+  offenes Fenster als offen seit dem Start. Der Stand im Log (INFO): „… nach Neustart übernommen“.
+- Erinnerungen, die während des Starts fällig werden, kommen erst, wenn Home Assistant vollständig
+  gestartet ist, damit die Benachrichtigungsziele (z. B. Handys) schon bereitstehen.
 
 ## Bekannte Einschränkungen
 
-- Laufende Timer überstehen keinen Neustart von Home Assistant: Danach beginnt der Timer eines
-  offenen Fensters von vorn.
+- War Home Assistant länger als 15 min aus oder ist es abgestürzt (kein Herunterfahren), beginnt
+  der Timer eines offenen Fensters nach dem Start von vorn.
 - Temperaturen werden ohne Umrechnung verglichen; alle Sensoren sollten dieselbe Einheit haben.
 - Die Nachricht nennt den Anzeigenamen der Fenster-Entität. Heißt diese z. B.
   „Fenster Bad gekippt“, lautet die Nachricht „Fenster Bad gekippt ist seit 30 min gekippt“.
@@ -191,7 +198,8 @@ logger:
 Einen Raum oder die Einstellungen löschen: *Einstellungen → Geräte & Dienste →
 DoorWindowManager*, am Eintrag *⋮ → Löschen*.
 
-- Ein gelöschter Raum nimmt seine Entitäten und seine Benachrichtigungen in Home Assistant mit.
+- Ein gelöschter Raum nimmt seine Entitäten, seine Benachrichtigungen in Home Assistant und seine
+  Datei in `.storage` mit.
 - Werden die Einstellungen gelöscht, laufen die Räume ohne Außentemperatur, Regen und
   Benachrichtigungsziele weiter (Bedingungen ohne Wert gelten als erfüllt).
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import logging
 from typing import Any, Final
 
@@ -67,3 +68,9 @@ WINDOW_TILTED: Final = "tilted"
 EVENT_REMINDER: Final = f"{DOMAIN}_reminder"
 REASON_TIMER: Final = "timer"
 REASON_RAIN: Final = "rain"
+
+# Stand der offenen Fenster je Raum in .storage/door_window_manager.<Eintrags-ID>
+STORAGE_VERSION: Final = 1
+STORAGE_SAVE_DELAY: Final = 10  # Sekunden
+# Nach einem Neustart wird der gespeicherte Stand nur so lange übernommen
+RESTART_MAX_DOWNTIME: Final = timedelta(minutes=15)

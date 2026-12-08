@@ -8,7 +8,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_WINDOWS, DOMAIN
-from .room import DATA_SNAPSHOTS, RoomManager
+from .room import DATA_SNAPSHOTS, RoomManager, room_store
 from .settings import is_settings
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
@@ -25,6 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigE
         return True
 
     manager = RoomManager(hass, entry)
+    await manager.async_load()
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await manager.async_start()
@@ -37,14 +38,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: DoorWindowManagerConfig
     """Einstellungen oder einen Raum entladen."""
     if is_settings(entry):
         return True
+    # Sofort schreiben: danach steht kein verzögertes Speichern mehr aus
+    await entry.runtime_data.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> None:
-    """Gelöschter Raum: gemerkten Stand und seine Benachrichtigungen in HA entfernen."""
+    """Gelöschter Raum: gemerkten Stand, Datei und Benachrichtigungen in HA entfernen."""
     if is_settings(entry):
         return
     hass.data.get(DATA_SNAPSHOTS, {}).pop(entry.entry_id, None)
+    await room_store(hass, entry.entry_id).async_remove()
     for window in entry.options.get(CONF_WINDOWS, []):
         persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_{window}")
 
