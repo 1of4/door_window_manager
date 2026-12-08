@@ -313,6 +313,24 @@ class RoomManager:
         return {w.entity_id: w.reason for w in self.windows.values() if w.reminded and w.reason}
 
     @property
+    def open_windows(self) -> dict[str, dict[str, Any]]:
+        """Offene Fenster: Stellung, offen seit, nächste Erinnerung, Zahl der Erinnerungen.
+
+        „due“ in der Vergangenheit: fällig, wartet auf die Bedingungen (oder Überwachung aus).
+        Ohne „due“ ist nichts mehr geplant (keine Wiederholung).
+        """
+        return {
+            w.entity_id: {
+                "state": _level_key(w.level),
+                "since": w.since.isoformat() if w.since else None,
+                "due": w.due.isoformat() if w.due else None,
+                "reminders": w.reminders,
+            }
+            for w in self.windows.values()
+            if w.is_open
+        }
+
+    @property
     def next_reminder(self) -> datetime | None:
         """Nächste geplante Erinnerung (ohne überfällige, die auf Bedingungen warten)."""
         now = dt_util.now()

@@ -105,7 +105,7 @@ sich später über *Konfigurieren* ändern.
 | Entität | Beschreibung |
 |---|---|
 | `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). |
-| `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. |
+| `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. Attribut `open_windows`: je offenem Fenster `state` (`open`/`tilted`), `since` (offen seit), `due` (nächste Erinnerung; in der Vergangenheit = wartet auf die Bedingungen, leer = keine Wiederholung) und `reminders` (Zahl der Erinnerungen per Timer). |
 | `switch.<raum>_uberwachung` | Erinnerungen für den Raum ein/aus (bleibt nach einem Neustart erhalten) |
 
 ## Ereignis

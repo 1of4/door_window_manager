@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
@@ -37,3 +38,7 @@ class NextReminderSensor(RoomEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         return self._manager.next_reminder
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"open_windows": self._manager.open_windows}

@@ -163,8 +163,14 @@ async def test_reminder_tilted_with_repeat(
     assert hass.states.get(NEXT).state == "unknown"
     assert hass.states.get(MONITORING).state == "on"
 
+    assert hass.states.get(NEXT).attributes["open_windows"] == {}
     await _set(hass, WINDOW, "tilted")
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=30)
+    info = hass.states.get(NEXT).attributes["open_windows"][WINDOW]
+    assert info["state"] == "tilted"
+    assert dt_util.parse_datetime(info["since"]) == START
+    assert dt_util.parse_datetime(info["due"]) == START + timedelta(minutes=30)
+    assert info["reminders"] == 0
 
     await _advance(hass, freezer, 29)
     assert not notify_calls
@@ -193,6 +199,11 @@ async def test_reminder_tilted_with_repeat(
         WINDOW: "tilted for more than 30 min; no conditions"
     }
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
+    info = hass.states.get(NEXT).attributes["open_windows"][WINDOW]
+    assert (dt_util.parse_datetime(info["due"]), info["reminders"]) == (
+        START + timedelta(minutes=45),
+        1,
+    )
 
     # Ganz öffnen nach der ersten Erinnerung: die Wiederholung bleibt bei 45 min
     await _set(hass, WINDOW, "open")
@@ -206,6 +217,7 @@ async def test_reminder_tilted_with_repeat(
     assert hass.states.get(REMINDER).state == "off"
     assert hass.states.get(REMINDER).attributes["reasons"] == {}
     assert hass.states.get(NEXT).state == "unknown"
+    assert hass.states.get(NEXT).attributes["open_windows"] == {}
     await _advance(hass, freezer, 60)
     assert len(notify_calls) == 2
 
