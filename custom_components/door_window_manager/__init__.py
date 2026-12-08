@@ -8,7 +8,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_WINDOWS, DOMAIN
-from .room import RoomManager
+from .room import DATA_SNAPSHOTS, RoomManager
 from .settings import is_settings
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
@@ -41,9 +41,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: DoorWindowManagerConfig
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> None:
-    """Gelöschter Raum: seine Benachrichtigungen in HA entfernen."""
+    """Gelöschter Raum: gemerkten Stand und seine Benachrichtigungen in HA entfernen."""
     if is_settings(entry):
         return
+    hass.data.get(DATA_SNAPSHOTS, {}).pop(entry.entry_id, None)
     for window in entry.options.get(CONF_WINDOWS, []):
         persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_{window}")
 

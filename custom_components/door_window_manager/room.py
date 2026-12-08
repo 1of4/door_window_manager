@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import IntEnum
 from typing import Any
@@ -33,6 +33,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_COLDER_MARGIN,
@@ -101,6 +102,7 @@ class WindowWatch:
     since: datetime | None = None  # offen oder gekippt seit
     due: datetime | None = None  # nächste Erinnerung fällig ab
     reminders: int = 0  # Erinnerungen per Timer seit dem Öffnen
+    reminded_at: datetime | None = None  # letzte Erinnerung per Timer
     rain_reminded: bool = False  # Regen-Erinnerung für den laufenden Regen gesendet
     lost: bool = False  # Sensor ohne Wert (einmal protokolliert)
 
@@ -112,6 +114,20 @@ class WindowWatch:
     def reminded(self) -> bool:
         """Offen und schon erinnert."""
         return self.is_open and (self.reminders > 0 or self.rain_reminded)
+
+
+@dataclass
+class RoomSnapshot:
+    """Stand der offenen Fenster eines Raums beim Entladen."""
+
+    saved_at: datetime
+    windows: dict[str, WindowWatch]
+
+
+# Stand beim Entladen je Raum (Eintrags-ID), damit ein Neuladen (z. B. nach *Konfigurieren*)
+# keine schon verschickte Erinnerung wiederholt. Nur im Speicher: übersteht keinen Neustart.
+# Wird beim nächsten Laden des Raums oder beim Löschen des Eintrags entfernt.
+DATA_SNAPSHOTS: HassKey[dict[str, RoomSnapshot]] = HassKey(f"{DOMAIN}_snapshots")
 
 
 class RoomManager:
@@ -162,9 +178,12 @@ class RoomManager:
         self._texts = await async_get_translations(
             self.hass, self.hass.config.language, "notification", [DOMAIN]
         )
+        snapshot = self.hass.data.get(DATA_SNAPSHOTS, {}).pop(self.entry.entry_id, None)
         for watch in self.windows.values():
             state = self.hass.states.get(watch.entity_id)
             level = window_level(state)
+            if self._restore(watch, snapshot, state, level):
+                continue
             if state is not None and level not in (None, WindowLevel.CLOSED):
                 # Offen seit der letzten Änderung (nach einem Neustart: seit dem Start)
                 self._opened(watch, level, state.last_changed)
@@ -206,10 +225,50 @@ class RoomManager:
 
     @callback
     def async_stop(self) -> None:
-        """Timer und Listener entfernen."""
+        """Timer und Listener entfernen, Stand der offenen Fenster für das Neuladen merken."""
         self._cancel_timer()
         while self._unsubs:
             self._unsubs.pop()()
+        self.hass.data.setdefault(DATA_SNAPSHOTS, {})[self.entry.entry_id] = RoomSnapshot(
+            dt_util.utcnow(),
+            {entity_id: replace(w) for entity_id, w in self.windows.items() if w.is_open},
+        )
+
+    def _restore(
+        self,
+        watch: WindowWatch,
+        snapshot: RoomSnapshot | None,
+        state: State | None,
+        level: WindowLevel | None,
+    ) -> bool:
+        """Stand von vor dem Neuladen übernehmen, wenn sich der Sensor seitdem nicht geändert hat.
+
+        Die Termine werden mit den aktuellen Zeiten neu berechnet: ab dem Öffnen oder, wenn
+        schon erinnert wurde, ab der letzten Erinnerung.
+        """
+        if snapshot is None or state is None:
+            return False
+        old = snapshot.windows.get(watch.entity_id)
+        if old is None or state.last_changed > snapshot.saved_at or level not in (None, old.level):
+            return False
+        watch.level = old.level
+        watch.since = old.since
+        watch.reminders = old.reminders
+        watch.reminded_at = old.reminded_at
+        watch.rain_reminded = old.rain_reminded
+        watch.lost = level is None
+        if old.reminded_at is None:
+            watch.due = old.since + self.durations[old.level] if old.since else None
+        else:
+            watch.due = old.reminded_at + self.repeat if self.repeat else None
+        LOGGER.debug(
+            "%s: %s übernommen (%s Erinnerung(en)), nächste ab %s",
+            self.name,
+            watch.entity_id,
+            watch.reminders,
+            watch.due,
+        )
+        return True
 
     # ------------------------------------------------------------------
     # Schnittstelle für Entitäten
@@ -302,6 +361,7 @@ class RoomManager:
         watch.since = since
         watch.due = since + self.durations[level]
         watch.reminders = 0
+        watch.reminded_at = None
         watch.rain_reminded = False
         LOGGER.debug("%s: %s %s, Erinnerung ab %s", self.name, watch.entity_id, level.name, watch.due)
 
@@ -318,6 +378,7 @@ class RoomManager:
         watch.since = None
         watch.due = None
         watch.reminders = 0
+        watch.reminded_at = None
         watch.rain_reminded = False
 
     # ------------------------------------------------------------------
@@ -348,6 +409,7 @@ class RoomManager:
                     met = self.conditions_met()
                 if met:
                     watch.reminders += 1
+                    watch.reminded_at = now
                     watch.due = now + self.repeat if self.repeat else None
                     self._remind(watch, REASON_TIMER, now)
         upcoming = [

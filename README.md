@@ -145,14 +145,17 @@ automation:
   Heizung und des Regensensors und auf ihre eigenen Termine.
 - Hat ein Fenstersensor keinen Wert (`unavailable`, `unknown`), bleibt die letzte bekannte
   Stellung samt Timer. Ausfall und Rückkehr stehen je einmal im Log (INFO).
-- Nach einem Neustart oder Neuladen gilt ein offenes Fenster als offen seit der letzten Änderung
-  seines Sensors. Nach einem Neustart von Home Assistant ist das der Startzeitpunkt.
+- Wird ein Raum neu geladen (nach *Konfigurieren* oder wenn sich die Einstellungen ändern),
+  läuft er weiter wie vorher: offen seit, Zahl der Erinnerungen, nächste Wiederholung. Eine schon
+  verschickte Erinnerung kommt nicht noch einmal. Geänderte Zeiten gelten sofort, gerechnet ab
+  dem Öffnen bzw. ab der letzten Erinnerung. Hat sich ein Fenster geändert, während der Raum
+  nicht geladen war (z. B. deaktiviert), beginnt sein Timer ab dieser Änderung.
+- Nach einem Neustart von Home Assistant gilt ein offenes Fenster als offen seit dem Start.
 
 ## Bekannte Einschränkungen
 
-- Laufende Timer werden nicht gespeichert: Nach einem Neustart beginnt der Timer eines offenen
-  Fensters von vorn. Nach dem Neuladen eines Raums (z. B. nach *Konfigurieren*) kann eine schon
-  verschickte Erinnerung sofort noch einmal kommen.
+- Laufende Timer überstehen keinen Neustart von Home Assistant: Danach beginnt der Timer eines
+  offenen Fensters von vorn.
 - Temperaturen werden ohne Umrechnung verglichen; alle Sensoren sollten dieselbe Einheit haben.
 - Die Nachricht nennt den Anzeigenamen der Fenster-Entität. Heißt diese z. B.
   „Fenster Bad gekippt“, lautet die Nachricht „Fenster Bad gekippt ist seit 30 min gekippt“.

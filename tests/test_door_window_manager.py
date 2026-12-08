@@ -53,7 +53,11 @@ from custom_components.door_window_manager.const import (
     SETTINGS_TITLE,
     SETTINGS_UNIQUE_ID,
 )
-from custom_components.door_window_manager.room import WindowLevel, window_level
+from custom_components.door_window_manager.room import (
+    DATA_SNAPSHOTS,
+    WindowLevel,
+    window_level,
+)
 from custom_components.door_window_manager.settings import (
     heating_active,
     is_raining,
@@ -552,6 +556,128 @@ async def test_room_options_reload(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert room.runtime_data is not first
     assert room.runtime_data.durations[WindowLevel.OPEN] == timedelta(minutes=5)
+
+
+async def test_reload_keeps_reminder_state(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Einstellungen speichern lädt den Raum neu: keine zusätzliche Erinnerung, Takt bleibt."""
+    _states(hass)
+    settings = _settings(hass)
+    await _start(hass, _room(hass))
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 30)
+    assert len(notify_calls) == 1
+
+    await _advance(hass, freezer, 5)
+    hass.config_entries.async_update_entry(
+        settings, options={**settings.options, CONF_NOTIFY_ENTITIES: [PHONE, "notify.zweites"]}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).state == "on"
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
+
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 2
+    assert notify_calls[1].data["entity_id"] == [PHONE, "notify.zweites"]
+    assert "has been tilted for 45 min" in notify_calls[1].data["message"]
+
+
+async def test_reload_applies_new_times(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Neue Zeiten gelten ab dem Öffnen bzw. ab der letzten Erinnerung."""
+    _states(hass)
+    _settings(hass)
+    room = _room(hass, **{CONF_WINDOWS: [WINDOW, DOOR]})
+    await _start(hass, room)
+    events = async_capture_events(hass, EVENT_REMINDER)
+    await _set(hass, DOOR, "on")
+    await _advance(hass, freezer, 10)  # Tür: erinnert bei 10 min
+    assert len(notify_calls) == 1
+    await _set(hass, WINDOW, "tilted")  # Fenster: gekippt seit 10 min
+    await _advance(hass, freezer, 5)
+
+    hass.config_entries.async_update_entry(
+        room, options={**room.options, CONF_TILTED_MINUTES: 20, CONF_REPEAT_MINUTES: 30}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(notify_calls) == 1
+    # Fenster: 10 + 20 = 30 min; Tür: letzte Erinnerung 10 + 30 = 40 min
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=30)
+
+    await _advance(hass, freezer, 15)
+    assert len(notify_calls) == 2
+    assert (events[-1].data["window"], events[-1].data["minutes"]) == (WINDOW, 20)
+    assert events[-1].data["count"] == 1
+
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 3
+    assert (events[-1].data["window"], events[-1].data["count"]) == (DOOR, 2)
+
+
+async def test_reload_window_changed_meanwhile(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Geändert, während der Raum entladen war: neuer Timer ab der Änderung."""
+    _states(hass)
+    _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 1
+
+    assert await hass.config_entries.async_unload(room.entry_id)
+    await _advance(hass, freezer, 1)
+    await _set(hass, WINDOW, "closed")
+    await _set(hass, WINDOW, "tilted")
+    await _start(hass, room)
+    assert hass.states.get(REMINDER).state == "off"
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=41)
+    assert len(notify_calls) == 1
+
+
+async def test_reload_window_without_value(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Sensor beim Neuladen ohne Wert: alter Stand bleibt; ohne Wiederholung nichts mehr."""
+    caplog.set_level(logging.INFO)
+    _states(hass)
+    _settings(hass)
+    room = _room(hass, **{CONF_REPEAT_MINUTES: 0})
+    await _start(hass, room)
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    await _set(hass, WINDOW, "unavailable")
+    assert len(notify_calls) == 1
+
+    assert await hass.config_entries.async_reload(room.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(REMINDER).state == "on"
+    assert hass.states.get(NEXT).state == "unknown"
+    await _advance(hass, freezer, 60)
+    assert len(notify_calls) == 1
+
+    await _set(hass, WINDOW, "open")
+    assert caplog.text.count("meldet wieder") == 1
+    assert len(notify_calls) == 1
+
+
+async def test_remove_room_drops_snapshot(hass: HomeAssistant) -> None:
+    _states(hass, window="open")
+    room = _room(hass)
+    await _start(hass, room)
+    assert await hass.config_entries.async_unload(room.entry_id)
+    assert room.entry_id in hass.data[DATA_SNAPSHOTS]
+
+    assert await hass.config_entries.async_remove(room.entry_id)
+    await hass.async_block_till_done()
+    assert room.entry_id not in hass.data[DATA_SNAPSHOTS]
 
 
 # ----------------------------------------------------------------------
