@@ -1,0 +1,837 @@
+"""Tests für DoorWindowManager: Config-Flow, Timer, Bedingungen und Erinnerungen."""
+
+from datetime import datetime, timedelta
+import json
+import logging
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_NAME
+from homeassistant.core import HomeAssistant, State
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+    async_mock_service,
+    mock_restore_cache,
+)
+
+from custom_components.door_window_manager import config_flow
+from custom_components.door_window_manager.const import (
+    CONF_COLDER_MARGIN,
+    CONF_COND_BELOW,
+    CONF_COND_COLDER,
+    CONF_COND_HEATING,
+    CONF_COND_RAIN,
+    CONF_ENTRY_TYPE,
+    CONF_HEATING,
+    CONF_NOTIFY_ENTITIES,
+    CONF_OPEN_MINUTES,
+    CONF_OUTDOOR_TEMPERATURE,
+    CONF_OUTDOOR_THRESHOLD,
+    CONF_PERSISTENT,
+    CONF_RAIN_SENSOR,
+    CONF_REPEAT_MINUTES,
+    CONF_ROOM_TEMPERATURE,
+    CONF_TILTED_MINUTES,
+    CONF_WINDOWS,
+    DEFAULT_ROOM,
+    DEFAULT_SETTINGS,
+    DOMAIN,
+    ENTRY_TYPE_ROOM,
+    ENTRY_TYPE_SETTINGS,
+    EVENT_REMINDER,
+    REASON_RAIN,
+    REASON_TIMER,
+    SETTINGS_TITLE,
+    SETTINGS_UNIQUE_ID,
+)
+from custom_components.door_window_manager.room import WindowLevel, window_level
+from custom_components.door_window_manager.settings import (
+    heating_active,
+    is_raining,
+    read_temperature,
+)
+
+WINDOW = "sensor.fenster_bad"  # closed / tilted / open
+DOOR = "binary_sensor.balkontuer"  # on = offen
+OUTDOOR = "sensor.aussen"
+INDOOR = "sensor.bad_temperatur"
+RAIN = "binary_sensor.regen"
+HEATING = "climate.bad"
+PHONE = "notify.handy"
+
+REMINDER = "binary_sensor.bad_reminder"
+NEXT = "sensor.bad_next_reminder"
+MONITORING = "switch.bad_monitoring"
+
+START = datetime(2026, 12, 8, 8, 0, tzinfo=dt_util.UTC)
+
+
+@pytest.fixture(autouse=True)
+def _start_time(freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to(START)
+
+
+@pytest.fixture
+def notify_calls(hass: HomeAssistant):
+    """Aufrufe von notify.send_message aufzeichnen."""
+    return async_mock_service(hass, "notify", "send_message")
+
+
+def _states(hass: HomeAssistant, window: str = "closed", outdoor: str = "5", indoor: str = "21") -> None:
+    hass.states.async_set(WINDOW, window, {"friendly_name": "Fenster Bad"})
+    hass.states.async_set(DOOR, "off", {"friendly_name": "Balkontür"})
+    hass.states.async_set(OUTDOOR, outdoor)
+    hass.states.async_set(INDOOR, indoor)
+    hass.states.async_set(RAIN, "off")
+
+
+def _settings(hass: HomeAssistant, **options) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=SETTINGS_TITLE,
+        unique_id=SETTINGS_UNIQUE_ID,
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_SETTINGS},
+        options={
+            CONF_OUTDOOR_TEMPERATURE: OUTDOOR,
+            CONF_RAIN_SENSOR: RAIN,
+            CONF_NOTIFY_ENTITIES: [PHONE],
+            CONF_PERSISTENT: False,
+            **options,
+        },
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+def _room(hass: HomeAssistant, name: str = "Bad", **options) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=name,
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_ROOM, CONF_NAME: name},
+        options={**DEFAULT_ROOM, CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR, **options},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def _start(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Integration mit allen eingetragenen Einträgen laden."""
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def _set(hass: HomeAssistant, entity_id: str, state: str, **attributes) -> None:
+    old = hass.states.get(entity_id)
+    attrs = {**(old.attributes if old else {}), **attributes}
+    hass.states.async_set(entity_id, state, attrs)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def _advance(hass: HomeAssistant, freezer: FrozenDateTimeFactory, minutes: float) -> None:
+    freezer.tick(timedelta(minutes=minutes))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+# ----------------------------------------------------------------------
+# Timer und Erinnerungen
+# ----------------------------------------------------------------------
+
+
+async def test_reminder_tilted_with_repeat(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Gekippt: Erinnerung nach 30 min, dann alle 15 min, bis das Fenster zu ist."""
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass))
+    events = async_capture_events(hass, EVENT_REMINDER)
+    assert hass.states.get(REMINDER).state == "off"
+    assert hass.states.get(NEXT).state == "unknown"
+    assert hass.states.get(MONITORING).state == "on"
+
+    await _set(hass, WINDOW, "tilted")
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=30)
+
+    await _advance(hass, freezer, 29)
+    assert not notify_calls
+
+    await _advance(hass, freezer, 1)
+    assert len(notify_calls) == 1
+    assert notify_calls[0].data == {
+        "entity_id": [PHONE],
+        "title": "Bad",
+        "message": "Fenster Bad has been tilted for 30 min. Outside 5.0 °C, inside 21.0 °C.",
+    }
+    assert hass.states.get(REMINDER).state == "on"
+    assert hass.states.get(REMINDER).attributes["windows"] == [WINDOW]
+    assert events[0].data == {
+        "entry_id": events[0].data["entry_id"],
+        "room": "Bad",
+        "window": WINDOW,
+        "window_name": "Fenster Bad",
+        "state": "tilted",
+        "minutes": 30,
+        "reason": REASON_TIMER,
+        "count": 1,
+    }
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
+
+    # Ganz öffnen nach der ersten Erinnerung: die Wiederholung bleibt bei 45 min
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 15)
+    assert len(notify_calls) == 2
+    assert events[1].data["count"] == 2
+    assert events[1].data["state"] == "open"
+
+    await _set(hass, WINDOW, "closed")
+    assert hass.states.get(REMINDER).state == "off"
+    assert hass.states.get(NEXT).state == "unknown"
+    await _advance(hass, freezer, 60)
+    assert len(notify_calls) == 2
+
+
+async def test_tilted_then_open_uses_open_limit(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Erst gekippt, dann offen: die Frist für „offen“ zählt ab dem Öffnen."""
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass))
+
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 5)
+    await _set(hass, WINDOW, "open")
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=10)
+
+    await _advance(hass, freezer, 4)
+    assert not notify_calls
+    await _advance(hass, freezer, 1)
+    assert len(notify_calls) == 1
+    assert "has been open for 10 min" in notify_calls[0].data["message"]
+
+
+async def test_door_binary_sensor_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Binärsensor „on“ = offen; ohne Wiederholung genau eine Erinnerung."""
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_WINDOWS: [WINDOW, DOOR], CONF_REPEAT_MINUTES: 0}))
+
+    await _set(hass, DOOR, "on")
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 1
+    assert notify_calls[0].data["message"].startswith("Balkontür has been open for 10 min.")
+    assert hass.states.get(NEXT).state == "unknown"
+
+    await _advance(hass, freezer, 120)
+    assert len(notify_calls) == 1
+
+
+async def test_window_open_at_start(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Beim Laden schon offen: Frist ab der letzten Änderung des Sensors."""
+    _states(hass, window="open")
+    _settings(hass)
+    await _advance(hass, freezer, 3)
+    await _start(hass, _room(hass))
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=10)
+
+    await _advance(hass, freezer, 7)
+    assert len(notify_calls) == 1
+
+
+async def test_window_without_value_keeps_timer(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Sensor ohne Wert: letzte Stellung bleibt, Ausfall und Rückkehr je einmal im Log."""
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass))
+    caplog.set_level(logging.INFO)
+
+    await _set(hass, WINDOW, "open")
+    await _set(hass, WINDOW, "unavailable")
+    await _set(hass, WINDOW, "unknown")
+    assert caplog.text.count("ohne Wert") == 1
+
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 1
+
+    await _set(hass, WINDOW, "open")
+    assert caplog.text.count("meldet wieder") == 1
+
+
+# ----------------------------------------------------------------------
+# Bedingungen
+# ----------------------------------------------------------------------
+
+
+async def test_colder_waits_until_met(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Außen nicht kälter: Erinnerung erst, wenn es draußen kälter wird."""
+    _states(hass, outdoor="22", indoor="21")
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_COND_COLDER: True, CONF_COLDER_MARGIN: 1.0}))
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert not notify_calls
+    assert hass.states.get(NEXT).state == "unknown"  # überfällig, wartet auf Bedingung
+
+    await _set(hass, OUTDOOR, "20.5")  # nur 0,5 °C kälter
+    assert not notify_calls
+
+    await _set(hass, OUTDOOR, "20")
+    assert len(notify_calls) == 1
+    assert "has been open for 10 min" in notify_calls[0].data["message"]
+
+
+async def test_condition_without_value_counts_as_met(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    _states(hass, outdoor="unavailable")
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_COND_COLDER: True, CONF_COND_BELOW: True}))
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert notify_calls[0].data["message"] == "Fenster Bad has been open for 10 min."
+
+
+async def test_below_threshold(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    _states(hass, outdoor="14")
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_COND_BELOW: True, CONF_OUTDOOR_THRESHOLD: 12.0}))
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert not notify_calls
+
+    await _set(hass, OUTDOOR, "11.5")
+    assert len(notify_calls) == 1
+
+
+async def test_heating(hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls) -> None:
+    _states(hass)
+    hass.states.async_set(HEATING, "heat", {"hvac_action": "idle", "current_temperature": 21})
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_HEATING: HEATING, CONF_COND_HEATING: True}))
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert not notify_calls
+
+    await _set(hass, HEATING, "heat", hvac_action="heating")
+    assert len(notify_calls) == 1
+
+
+async def test_rain_reminds_immediately(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Regen erinnert sofort, unabhängig von Timer und Bedingungen; jeder neue Regen wieder."""
+    _states(hass, outdoor="25")
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_COND_RAIN: True, CONF_COND_BELOW: True}))
+    events = async_capture_events(hass, EVENT_REMINDER)
+
+    await _set(hass, WINDOW, "tilted")
+    await _set(hass, RAIN, "on")
+    assert len(notify_calls) == 1
+    assert notify_calls[0].data["message"] == (
+        "It is raining and Fenster Bad is tilted. Outside 25.0 °C, inside 21.0 °C."
+    )
+    assert events[0].data["reason"] == REASON_RAIN
+    assert hass.states.get(REMINDER).state == "on"
+
+    await _advance(hass, freezer, 1)
+    assert len(notify_calls) == 1  # gleicher Regen: keine weitere
+
+    await _set(hass, RAIN, "off")
+    await _set(hass, RAIN, "on")
+    assert len(notify_calls) == 2
+
+    # Öffnen bei Regen erinnert ebenfalls sofort
+    await _set(hass, WINDOW, "closed")
+    await _set(hass, WINDOW, "open")
+    assert len(notify_calls) == 3
+
+
+# ----------------------------------------------------------------------
+# Schalter, Benachrichtigungen, Texte
+# ----------------------------------------------------------------------
+
+
+async def test_monitoring_switch(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Überwachung aus: keine Erinnerung; wieder an: Überfälliges sofort."""
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass))
+
+    await hass.services.async_call("switch", "turn_off", {"entity_id": MONITORING}, blocking=True)
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 20)
+    assert not notify_calls
+    assert hass.states.get(MONITORING).state == "off"
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": MONITORING}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(notify_calls) == 1
+
+
+async def test_monitoring_restored(hass: HomeAssistant) -> None:
+    mock_restore_cache(hass, [State(MONITORING, "off")])
+    _states(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    assert hass.states.get(MONITORING).state == "off"
+    assert room.runtime_data.enabled is False
+
+
+async def test_persistent_notification(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Benachrichtigung in HA bei der Erinnerung, weg beim Schließen und beim Löschen."""
+    _states(hass)
+    _settings(hass, **{CONF_PERSISTENT: True, CONF_NOTIFY_ENTITIES: []})
+    room = _room(hass)
+    await _start(hass, room)
+    notification_id = f"{DOMAIN}_{room.entry_id}_{WINDOW}"
+
+    with patch("custom_components.door_window_manager.room.persistent_notification") as pn:
+        await _set(hass, WINDOW, "open")
+        await _advance(hass, freezer, 10)
+        pn.async_create.assert_called_once()
+        assert pn.async_create.call_args.args[1:] == (
+            "Fenster Bad has been open for 10 min. Outside 5.0 °C, inside 21.0 °C.",
+            "Bad",
+            notification_id,
+        )
+        await _set(hass, WINDOW, "closed")
+        pn.async_dismiss.assert_called_with(hass, notification_id)
+
+    with patch("custom_components.door_window_manager.persistent_notification") as pn:
+        assert await hass.config_entries.async_remove(room.entry_id)
+        pn.async_dismiss.assert_called_once_with(hass, notification_id)
+
+
+async def test_german_texts(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    hass.config.language = "de"
+    _states(hass, outdoor="4.25")
+    _settings(hass)
+    await _start(hass, _room(hass))
+
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 30)
+    assert notify_calls[0].data["message"] == (
+        "Fenster Bad ist seit 30 min gekippt. Draußen 4,2 °C, drinnen 21,0 °C."
+    )
+    assert hass.states.get("binary_sensor.bad_erinnerung").state == "on"
+
+
+async def test_only_outdoor_temperature_known(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_ROOM_TEMPERATURE: None}))
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert notify_calls[0].data["message"] == "Fenster Bad has been open for 10 min. Outside 5.0 °C."
+
+
+async def test_notify_failure_is_logged(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Fehlt der Dienst, wird gewarnt; die Überwachung läuft weiter."""
+    _states(hass)
+    _settings(hass)
+    await _start(hass, _room(hass))
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert "nicht gesendet" in caplog.text
+    assert hass.states.get(REMINDER).state == "on"
+
+
+async def test_without_settings(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Ohne Einstellungen: nur die Benachrichtigung in HA."""
+    _states(hass)
+    room = _room(hass)
+    with patch("custom_components.door_window_manager.room.persistent_notification") as pn:
+        await _start(hass, room)
+        await _set(hass, WINDOW, "open")
+        await _advance(hass, freezer, 10)
+        pn.async_create.assert_called_once()
+    assert room.runtime_data.outdoor_temperature is None
+
+
+# ----------------------------------------------------------------------
+# Laden, Entladen, Einstellungen ändern
+# ----------------------------------------------------------------------
+
+
+async def test_setup_and_unload(hass: HomeAssistant) -> None:
+    _states(hass)
+    settings = _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    assert room.state is ConfigEntryState.LOADED
+    assert settings.state is ConfigEntryState.LOADED
+
+    assert await hass.config_entries.async_unload(room.entry_id)
+    assert await hass.config_entries.async_unload(settings.entry_id)
+    await hass.async_block_till_done()
+    assert room.state is ConfigEntryState.NOT_LOADED
+    assert settings.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_settings_changes_reload_rooms(hass: HomeAssistant) -> None:
+    """Räume laden neu, wenn sich die Einstellungen ändern, angelegt oder gelöscht werden."""
+    _states(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    first = room.runtime_data
+    assert first.outdoor_temperature is None
+
+    # Einstellungen anlegen
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_OUTDOOR_TEMPERATURE: OUTDOOR}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    settings = result["result"]
+    await hass.async_block_till_done()
+    second = room.runtime_data
+    assert second is not first
+    assert second.outdoor_temperature == OUTDOOR
+
+    # Einstellungen ändern
+    hass.config_entries.async_update_entry(settings, options={CONF_RAIN_SENSOR: RAIN})
+    await hass.async_block_till_done()
+    third = room.runtime_data
+    assert third is not second
+    assert (third.outdoor_temperature, third.rain_sensor) == (None, RAIN)
+
+    # Einstellungen löschen
+    assert await hass.config_entries.async_remove(settings.entry_id)
+    await hass.async_block_till_done()
+    assert room.runtime_data is not third
+    assert room.runtime_data.rain_sensor is None
+
+
+async def test_room_options_reload(hass: HomeAssistant) -> None:
+    _states(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    first = room.runtime_data
+    hass.config_entries.async_update_entry(room, options={**room.options, CONF_OPEN_MINUTES: 5})
+    await hass.async_block_till_done()
+    assert room.runtime_data is not first
+    assert room.runtime_data.durations[WindowLevel.OPEN] == timedelta(minutes=5)
+
+
+# ----------------------------------------------------------------------
+# Hilfsfunktionen
+# ----------------------------------------------------------------------
+
+
+def test_window_level() -> None:
+    assert window_level(None) is None
+    assert window_level(State(WINDOW, "unavailable")) is None
+    assert window_level(State(WINDOW, "open")) is WindowLevel.OPEN
+    assert window_level(State(DOOR, "on")) is WindowLevel.OPEN
+    assert window_level(State(WINDOW, "tilted")) is WindowLevel.TILTED
+    assert window_level(State(WINDOW, "closed")) is WindowLevel.CLOSED
+    assert window_level(State(WINDOW, "irgendwas")) is WindowLevel.CLOSED
+
+
+async def test_read_temperature(hass: HomeAssistant) -> None:
+    hass.states.async_set("sensor.t", "19.5")
+    hass.states.async_set("weather.home", "cloudy", {"temperature": -0.4})
+    hass.states.async_set("climate.t", "heat", {"current_temperature": 20.5})
+    hass.states.async_set("sensor.kaputt", "unknown")
+    assert read_temperature(hass, "sensor.t") == 19.5
+    assert read_temperature(hass, "weather.home") == -0.4
+    assert read_temperature(hass, "climate.t") == 20.5
+    assert read_temperature(hass, "sensor.kaputt") is None
+    assert read_temperature(hass, "sensor.fehlt") is None
+    assert read_temperature(hass, None) is None
+
+
+async def test_is_raining(hass: HomeAssistant) -> None:
+    hass.states.async_set(RAIN, "on")
+    assert is_raining(hass, RAIN) is True
+    assert is_raining(hass, "binary_sensor.fehlt") is False
+    assert is_raining(hass, None) is False
+
+
+async def test_broken_text_template(hass: HomeAssistant) -> None:
+    """Ein kaputter Platzhalter in einer Übersetzung liefert den Text unverändert."""
+    _states(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    manager = room.runtime_data
+    manager._texts[f"component.{DOMAIN}.notification.title"] = "Raum {unbekannt}"
+    assert manager._text("title", room="Bad") == "Raum {unbekannt}"
+    assert manager._text("gibt_es_nicht") == "gibt_es_nicht"
+
+
+async def test_heating_active(hass: HomeAssistant) -> None:
+    hass.states.async_set("climate.a", "heat", {"hvac_action": "heating"})
+    hass.states.async_set("climate.b", "heat", {"hvac_action": "idle"})
+    hass.states.async_set("climate.c", "auto")  # ohne hvac_action
+    hass.states.async_set("climate.d", "off")
+    hass.states.async_set("binary_sensor.wp", "on")
+    hass.states.async_set("switch.wp", "off")
+    hass.states.async_set("climate.e", "unavailable")
+    assert heating_active(hass, "climate.a") is True
+    assert heating_active(hass, "climate.b") is False
+    assert heating_active(hass, "climate.c") is True
+    assert heating_active(hass, "climate.d") is False
+    assert heating_active(hass, "binary_sensor.wp") is True
+    assert heating_active(hass, "switch.wp") is False
+    assert heating_active(hass, "climate.e") is None
+    assert heating_active(hass, "climate.fehlt") is None
+    assert heating_active(hass, None) is None
+
+
+# ----------------------------------------------------------------------
+# Config- und Options-Flow
+# ----------------------------------------------------------------------
+
+
+async def _menu(hass: HomeAssistant, step: str) -> dict:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["room", "settings"]
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": step}
+    )
+
+
+async def test_flow_settings(hass: HomeAssistant) -> None:
+    result = await _menu(hass, "settings")
+    assert result["step_id"] == "settings"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_OUTDOOR_TEMPERATURE: OUTDOOR, CONF_NOTIFY_ENTITIES: [PHONE], CONF_PERSISTENT: False},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == SETTINGS_TITLE
+    assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_SETTINGS}
+    assert result["options"] == {
+        CONF_OUTDOOR_TEMPERATURE: OUTDOOR,
+        CONF_NOTIFY_ENTITIES: [PHONE],
+        CONF_PERSISTENT: False,
+    }
+    await hass.async_block_till_done()
+
+    result = await _menu(hass, "settings")
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "settings_exists"
+
+
+async def test_flow_room(hass: HomeAssistant) -> None:
+    _states(hass)
+    _settings(hass)
+    result = await _menu(hass, "room")
+    assert result["step_id"] == "room"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "  ", CONF_WINDOWS: []}
+    )
+    assert result["errors"] == {CONF_NAME: "name_empty", CONF_WINDOWS: "windows_missing"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: " Bad ", CONF_WINDOWS: [WINDOW]}
+    )
+    assert result["step_id"] == "timer"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_OPEN_MINUTES: 5.0, CONF_TILTED_MINUTES: 20.0, CONF_REPEAT_MINUTES: 0.0},
+    )
+    assert result["step_id"] == "conditions"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_HEATING: True}
+    )
+    assert result["errors"] == {
+        CONF_COND_COLDER: "room_temperature_missing",
+        CONF_COND_HEATING: "heating_missing",
+    }
+
+    # Das Formular behält die Eingaben; die beiden Bedingungen also wieder ausschalten
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_COND_COLDER: False,
+            CONF_COND_HEATING: False,
+            CONF_COND_RAIN: True,
+            CONF_OUTDOOR_THRESHOLD: 10,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Bad"
+    assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_ROOM, CONF_NAME: "Bad"}
+    options = result["options"]
+    assert options[CONF_WINDOWS] == [WINDOW]
+    assert CONF_ROOM_TEMPERATURE not in options
+    assert (options[CONF_OPEN_MINUTES], options[CONF_TILTED_MINUTES], options[CONF_REPEAT_MINUTES]) == (5, 20, 0)
+    assert isinstance(options[CONF_OPEN_MINUTES], int)
+    assert options[CONF_COND_RAIN] is True
+    assert options[CONF_COND_COLDER] is False
+    assert options[CONF_OUTDOOR_THRESHOLD] == 10.0
+    assert isinstance(options[CONF_OUTDOOR_THRESHOLD], float)
+    await hass.async_block_till_done()
+
+    # Gleicher Name nicht doppelt
+    result = await _menu(hass, "room")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Bad", CONF_WINDOWS: [DOOR]}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_flow_conditions_need_settings(hass: HomeAssistant) -> None:
+    """Außentemperatur und Regensensor kommen aus den Einstellungen."""
+    _states(hass)
+    result = await _menu(hass, "room")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Bad", CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_BELOW: True, CONF_COND_RAIN: True}
+    )
+    assert result["errors"] == {
+        CONF_COND_COLDER: "outdoor_missing",
+        CONF_COND_BELOW: "outdoor_missing",
+        CONF_COND_RAIN: "rain_missing",
+    }
+
+
+async def test_options_flow_room(hass: HomeAssistant) -> None:
+    _states(hass)
+    room = _room(hass, **{CONF_HEATING: HEATING, CONF_COND_HEATING: True})
+    await _start(hass, room)
+
+    result = await hass.config_entries.options.async_init(room.entry_id)
+    assert result["step_id"] == "room"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_WINDOWS: []}
+    )
+    assert result["errors"] == {CONF_WINDOWS: "windows_missing"}
+
+    # Heizung leeren: dann muss auch die Bedingung aus
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR}
+    )
+    assert result["step_id"] == "timer"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["step_id"] == "conditions"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["errors"] == {CONF_COND_HEATING: "heating_missing"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_COND_HEATING: False}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert room.options[CONF_WINDOWS] == [WINDOW, DOOR]
+    assert CONF_HEATING not in room.options
+    assert room.options[CONF_COND_HEATING] is False
+    assert room.options[CONF_OPEN_MINUTES] == DEFAULT_ROOM[CONF_OPEN_MINUTES]
+    assert list(room.runtime_data.windows) == [WINDOW, DOOR]
+
+
+async def test_options_flow_settings(hass: HomeAssistant) -> None:
+    _states(hass)
+    settings = _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+
+    result = await hass.config_entries.options.async_init(settings.entry_id)
+    assert result["step_id"] == "settings"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_RAIN_SENSOR: RAIN, CONF_PERSISTENT: True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert settings.options == {CONF_RAIN_SENSOR: RAIN, CONF_PERSISTENT: True}
+    assert room.runtime_data.outdoor_temperature is None
+
+
+async def test_translations_complete(hass: HomeAssistant) -> None:
+    """Jedes Feld hat in jeder Sprache Text und Beschreibung; Menü, Fehler, Abbrüche,
+    Entitäten und Nachrichten sind vollständig."""
+    steps = {}
+    for flow in ("config", "options"):
+        steps[(flow, "settings")] = config_flow.settings_schema(DEFAULT_SETTINGS)
+        steps[(flow, "room")] = config_flow.room_schema({}, with_name=flow == "config")
+        steps[(flow, "timer")] = config_flow.timer_schema(DEFAULT_ROOM)
+        steps[(flow, "conditions")] = config_flow.conditions_schema(DEFAULT_ROOM)
+    errors = {
+        "windows_missing",
+        "room_temperature_missing",
+        "outdoor_missing",
+        "heating_missing",
+        "rain_missing",
+    }
+    files = sorted((Path(config_flow.__file__).parent / "translations").glob("*.json"))
+    assert files
+    for file in files:
+        strings = json.loads(file.read_text(encoding="utf-8"))
+        for (flow, step), schema in steps.items():
+            texts = strings[flow]["step"][step]
+            keys = {str(key) for key in schema.schema}
+            assert keys == set(texts["data"]), f"{file.name}: {flow}.{step}.data"
+            assert keys == set(texts["data_description"]), f"{file.name}: {flow}.{step}.data_description"
+            assert all(texts["data_description"].values()), f"{file.name}: {flow}.{step}"
+        assert set(strings["config"]["step"]["user"]["menu_options"]) == {"room", "settings"}
+        assert set(strings["config"]["error"]) == errors | {"name_empty"}, file.name
+        assert set(strings["options"]["error"]) == errors, file.name
+        assert set(strings["config"]["abort"]) == {
+            "already_configured",
+            "settings_exists",
+            "already_in_progress",
+        }, file.name
+        entity = strings["entity"]
+        assert entity["binary_sensor"]["reminder"]["name"], file.name
+        assert entity["sensor"]["next_reminder"]["name"], file.name
+        assert entity["switch"]["monitoring"]["name"], file.name
+        assert set(strings["notification"]) == {
+            "title",
+            "timer",
+            "rain",
+            "temperatures",
+            "temperature_outdoor",
+            "state_open",
+            "state_tilted",
+        }, file.name

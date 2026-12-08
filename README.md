@@ -1,0 +1,198 @@
+# DoorWindowManager
+
+Custom Integration für Home Assistant: erinnert an offene und gekippte Fenster und Türen. Jeder
+Raum wird als eigener Eintrag eingerichtet. Ist ein Fenster länger offen oder gekippt als
+erlaubt, kommt eine Erinnerung, auf Wunsch nur unter Bedingungen (z. B. draußen kälter als
+drinnen). Bei Regen erinnert die Integration sofort.
+
+## Funktionen
+
+- **Timer pro Fenster:** startet, sobald ein Fenster offen oder gekippt ist. Eigene Dauer für
+  „offen“ und „gekippt“. Wechselt das Fenster die Stellung, zählt die Dauer der neuen Stellung
+  ab dem Öffnen (erst 5 min gekippt, dann ganz offen bei 10 min für „offen“: Erinnerung nach
+  insgesamt 10 min).
+- **Wiederholung:** Ist das Fenster nach der Erinnerung noch offen, wird alle X min erneut
+  erinnert (0 = nur einmal).
+- **Bedingungen** (pro Raum einzeln einschaltbar, es müssen alle erfüllt sein):
+  - Außen kälter als innen (um mindestens X °C),
+  - Außen unter einem Grenzwert,
+  - Heizung läuft.
+
+  Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind und
+  das Fenster noch offen ist. Hat ein Sensor keinen Wert, gilt seine Bedingung als erfüllt:
+  lieber einmal zu oft erinnern.
+- **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist (oder wird es bei
+  Regen geöffnet), kommt sofort eine Erinnerung, unabhängig von Timer und Bedingungen. Jeder
+  neue Regen erinnert wieder.
+- **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
+  zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
+  zu ist. Die Texte sind übersetzt (Deutsch, Englisch) und nennen Fenster, Dauer und Temperaturen:
+
+  > **Bad**
+  > Fenster Bad ist seit 30 min gekippt. Draußen 4,5 °C, drinnen 21,0 °C.
+
+- **Ereignis** `door_window_manager_reminder` bei jeder Erinnerung, für eigene Automationen.
+- **Überwachung pro Raum** ein- und ausschaltbar. Wieder eingeschaltet, kommen überfällige
+  Erinnerungen sofort.
+
+## Unterstützte Sensoren
+
+| Zweck | Entitäten |
+|---|---|
+| Fenster und Türen | Binärsensoren (`on` = offen) oder Sensoren mit drei Zuständen `closed`, `tilted` (gekippt), `open`, z. B. ein Template-Sensor aus Kontakt und Neigungswinkel. Andere Werte gelten als zu. |
+| Raumtemperatur | Temperatursensor oder Thermostat (`current_temperature`) |
+| Außentemperatur | Temperatursensor oder Wetter-Entität (`temperature`) |
+| Heizung | Thermostat: `hvac_action` = `heating`; meldet es keine `hvac_action`, zählt die Betriebsart `heat`, `heat_cool` oder `auto`. Binärsensor, Schalter oder `input_boolean`: `on` = heizt. |
+| Regen | Binärsensor, `on` = Regen |
+| Benachrichtigung | Notify-Entitäten (`notify.*`) über `notify.send_message` |
+
+## Installation
+
+1. Ordner `custom_components/door_window_manager` nach
+   `<HA-config>/custom_components/door_window_manager` kopieren (alternativ dieses Repo in HACS
+   als benutzerdefiniertes Repository hinzufügen).
+2. Home Assistant neu starten.
+3. *Einstellungen → Geräte & Dienste → Integration hinzufügen → DoorWindowManager*.
+
+Voraussetzung: Home Assistant 2025.1 oder neuer.
+
+## Einrichtung
+
+*Integration hinzufügen → DoorWindowManager* fragt, ob ein **Raum** oder die **Einstellungen**
+eingerichtet werden. Am besten zuerst die Einstellungen anlegen: Bedingungen, die Außentemperatur
+oder Regen brauchen, lassen sich sonst nicht einschalten. Alles außer dem Namen eines Raums lässt
+sich später über *Konfigurieren* ändern.
+
+**Einstellungen** (gelten für alle Räume, nur ein Eintrag; ändern sie sich, laden die Räume neu)
+
+| Feld | Bedeutung | Voreinstellung |
+|---|---|---|
+| Außentemperatur | Sensor oder Wetter-Entität | – |
+| Regensensor | Binärsensor | – |
+| Benachrichtigen | Notify-Entitäten, jede Erinnerung geht an alle | – |
+| Benachrichtigung in Home Assistant | Zusätzlich unter Benachrichtigungen anzeigen | an |
+
+**Raum**
+
+| Feld | Bedeutung |
+|---|---|
+| Name | Steht im Titel jeder Erinnerung. Jeder Name nur einmal. |
+| Fenster und Türen | Ein oder mehrere; jedes hat seinen eigenen Timer. Die Nachricht nennt den Anzeigenamen der Entität. |
+| Raumtemperatur | Optional, nötig für „Außen kälter als innen“ |
+| Heizung | Optional, nötig für „Heizung läuft“ |
+
+**Timer**
+
+| Feld | Bedeutung | Voreinstellung |
+|---|---|---|
+| Erinnern nach (offen) | Minuten | 10 |
+| Erinnern nach (gekippt) | Minuten | 30 |
+| Wiederholen alle | Minuten, 0 = nur einmal | 15 |
+
+**Bedingungen**
+
+| Feld | Bedeutung | Voreinstellung |
+|---|---|---|
+| Außen kälter als innen | Außentemperatur ≤ Raumtemperatur − Abstand | aus |
+| Mindestens kälter um | Abstand in °C | 1,0 |
+| Außen unter Grenzwert | Außentemperatur < Grenzwert | aus |
+| Grenzwert außen | °C | 12,0 |
+| Heizung läuft | Heizung des Raums heizt gerade | aus |
+| Bei Regen sofort erinnern | siehe *Funktionen* | aus |
+
+## Entitäten pro Raum
+
+| Entität | Beschreibung |
+|---|---|
+| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. |
+| `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. |
+| `switch.<raum>_uberwachung` | Erinnerungen für den Raum ein/aus (bleibt nach einem Neustart erhalten) |
+
+## Ereignis
+
+Bei jeder Erinnerung feuert `door_window_manager_reminder` mit:
+
+| Feld | Inhalt |
+|---|---|
+| `entry_id`, `room` | Eintrag und Name des Raums |
+| `window`, `window_name` | Entität und Anzeigename des Fensters |
+| `state` | `open` oder `tilted` |
+| `minutes` | Minuten seit dem Öffnen |
+| `reason` | `timer` oder `rain` |
+| `count` | Erinnerungen per Timer seit dem Öffnen |
+
+Beispiel: Bei Regen zusätzlich eine Durchsage machen.
+
+```yaml
+automation:
+  - alias: Regen und Fenster offen
+    triggers:
+      - trigger: event
+        event_type: door_window_manager_reminder
+        event_data:
+          reason: rain
+    actions:
+      - action: notify.send_message
+        target:
+          entity_id: notify.uberall_durchsagen
+        data:
+          message: "Es regnet, {{ trigger.event.data.window_name }} ist offen."
+```
+
+## So arbeitet die Integration
+
+- Sie fragt nichts ab, sondern reagiert auf Zustandsänderungen der Fenster, Temperaturen,
+  Heizung und des Regensensors und auf ihre eigenen Termine.
+- Hat ein Fenstersensor keinen Wert (`unavailable`, `unknown`), bleibt die letzte bekannte
+  Stellung samt Timer. Ausfall und Rückkehr stehen je einmal im Log (INFO).
+- Nach einem Neustart oder Neuladen gilt ein offenes Fenster als offen seit der letzten Änderung
+  seines Sensors. Nach einem Neustart von Home Assistant ist das der Startzeitpunkt.
+
+## Bekannte Einschränkungen
+
+- Laufende Timer werden nicht gespeichert: Nach einem Neustart beginnt der Timer eines offenen
+  Fensters von vorn. Nach dem Neuladen eines Raums (z. B. nach *Konfigurieren*) kann eine schon
+  verschickte Erinnerung sofort noch einmal kommen.
+- Temperaturen werden ohne Umrechnung verglichen; alle Sensoren sollten dieselbe Einheit haben.
+- Die Nachricht nennt den Anzeigenamen der Fenster-Entität. Heißt diese z. B.
+  „Fenster Bad gekippt“, lautet die Nachricht „Fenster Bad gekippt ist seit 30 min gekippt“.
+  Abhilfe: den Anzeigenamen der Entität ändern (die Entitäts-ID bleibt).
+
+## Entfernen
+
+Einen Raum oder die Einstellungen löschen: *Einstellungen → Geräte & Dienste →
+DoorWindowManager*, am Eintrag *⋮ → Löschen*.
+
+- Ein gelöschter Raum nimmt seine Entitäten und seine Benachrichtigungen in Home Assistant mit.
+- Werden die Einstellungen gelöscht, laufen die Räume ohne Außentemperatur, Regen und
+  Benachrichtigungsziele weiter (Bedingungen ohne Wert gelten als erfüllt).
+
+Ganz deinstallieren:
+
+1. Alle Einträge löschen.
+2. Den Ordner `custom_components/door_window_manager` löschen (oder in HACS entfernen).
+3. Home Assistant neu starten.
+
+## Entwicklung / Tests
+
+Home Assistant läuft nur unter Linux/macOS, unter Windows also in WSL. Getestet wird gegen
+zwei Versionen, jede in einem eigenen venv (dieselben wie bei CoverManager):
+
+| venv | Python | Home Assistant | pytest-homeassistant-custom-component |
+|---|---|---|---|
+| `~/venvs/covermanager` | 3.12 | 2025.1.4 (Mindestversion) | 0.13.205 |
+| `~/venvs/covermanager-latest` | 3.14 | 2026.10.4 | 0.13.375 |
+
+Liegt das Projekt in einem synchronisierten Ordner (z. B. OneDrive), vor jedem Lauf frisch in
+ein WSL-Verzeichnis kopieren. Sonst landen Caches und `__pycache__` im synchronisierten Ordner.
+
+```bash
+SRC=/mnt/c/<pfad>/DoorWindowManager
+rm -rf ~/doorwindowmanager-test && mkdir ~/doorwindowmanager-test
+cp -r "$SRC/custom_components" "$SRC/tests" "$SRC/pyproject.toml" ~/doorwindowmanager-test/
+cd ~/doorwindowmanager-test
+~/venvs/covermanager/bin/pytest -q
+~/venvs/covermanager-latest/bin/pytest -q
+```
+
+Beide Läufe müssen grün sein.

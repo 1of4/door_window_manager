@@ -1,0 +1,50 @@
+"""Schalter „Überwachung“ pro Raum."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import STATE_OFF
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
+
+from . import DoorWindowManagerConfigEntry
+from .entity import RoomEntity
+from .room import RoomManager
+
+# Schaltet nur einen Wert im Manager, nichts wird abgefragt.
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: DoorWindowManagerConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    manager = entry.runtime_data
+    assert manager is not None  # Plattformen gibt es nur für Räume
+    async_add_entities([MonitoringSwitch(manager)])
+
+
+class MonitoringSwitch(RoomEntity, SwitchEntity, RestoreEntity):
+    """Erinnerungen für diesen Raum ein/aus (bleibt über Neustarts erhalten)."""
+
+    def __init__(self, manager: RoomManager) -> None:
+        super().__init__(manager, "monitoring")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self._manager.async_set_enabled(last.state != STATE_OFF)
+
+    @property
+    def is_on(self) -> bool:
+        return self._manager.enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._manager.async_set_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._manager.async_set_enabled(False)

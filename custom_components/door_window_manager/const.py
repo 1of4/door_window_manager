@@ -1,0 +1,69 @@
+"""Konstanten für DoorWindowManager."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Final
+
+DOMAIN: Final = "door_window_manager"
+
+LOGGER = logging.getLogger(__package__)
+
+# Eintragsarten: ein Eintrag „Einstellungen“ (höchstens einer) und beliebig viele Räume
+CONF_ENTRY_TYPE: Final = "entry_type"
+ENTRY_TYPE_ROOM: Final = "room"
+ENTRY_TYPE_SETTINGS: Final = "settings"
+SETTINGS_UNIQUE_ID: Final = "settings"
+SETTINGS_TITLE: Final = "Einstellungen"
+
+# Einstellungen (gelten für alle Räume)
+CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
+CONF_RAIN_SENSOR: Final = "rain_sensor"
+CONF_NOTIFY_ENTITIES: Final = "notify_entities"
+CONF_PERSISTENT: Final = "persistent_notification"
+
+DEFAULT_SETTINGS: Final[dict[str, Any]] = {
+    CONF_NOTIFY_ENTITIES: [],
+    CONF_PERSISTENT: True,
+}
+
+# Raum: Entitäten
+CONF_WINDOWS: Final = "windows"
+CONF_ROOM_TEMPERATURE: Final = "room_temperature"
+CONF_HEATING: Final = "heating"
+# Raum: Timer (Minuten)
+CONF_OPEN_MINUTES: Final = "open_minutes"
+CONF_TILTED_MINUTES: Final = "tilted_minutes"
+CONF_REPEAT_MINUTES: Final = "repeat_minutes"
+# Raum: Bedingungen
+CONF_COND_COLDER: Final = "cond_colder"
+CONF_COLDER_MARGIN: Final = "colder_margin"
+CONF_COND_BELOW: Final = "cond_below"
+CONF_OUTDOOR_THRESHOLD: Final = "outdoor_threshold"
+CONF_COND_HEATING: Final = "cond_heating"
+CONF_COND_RAIN: Final = "cond_rain"
+
+ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING)
+TIMER_KEYS: Final = (CONF_OPEN_MINUTES, CONF_TILTED_MINUTES, CONF_REPEAT_MINUTES)
+
+DEFAULT_ROOM: Final[dict[str, Any]] = {
+    CONF_WINDOWS: [],
+    CONF_OPEN_MINUTES: 10,
+    CONF_TILTED_MINUTES: 30,
+    CONF_REPEAT_MINUTES: 15,
+    CONF_COND_COLDER: False,
+    CONF_COLDER_MARGIN: 1.0,
+    CONF_COND_BELOW: False,
+    CONF_OUTDOOR_THRESHOLD: 12.0,
+    CONF_COND_HEATING: False,
+    CONF_COND_RAIN: False,
+}
+
+# Zustände eines Fenstersensors mit drei Zuständen (z. B. Template-Sensor)
+WINDOW_OPEN: Final = "open"
+WINDOW_TILTED: Final = "tilted"
+
+# Ereignis bei jeder Erinnerung (für eigene Automationen)
+EVENT_REMINDER: Final = f"{DOMAIN}_reminder"
+REASON_TIMER: Final = "timer"
+REASON_RAIN: Final = "rain"

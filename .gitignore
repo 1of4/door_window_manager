@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Editor / Tools
+.vscode/
+.idea/
+.claude/settings.local.json
+
+# Sonstiges
+*.log

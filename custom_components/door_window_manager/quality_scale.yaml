@@ -1,0 +1,123 @@
+# Integration Quality Scale: https://contributors.home-assistant.io/core/quality-scale/rules/
+# Stand 0.1.0: Bronze und Silber erfüllt. Hassfest prüft diese
+# Datei nur bei Core-Integrationen, hier dient sie als Checkliste.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: Keine eigenen Aktionen.
+  appropriate-polling:
+    status: exempt
+    comment: Fragt nichts ab, reagiert auf Zustandsänderungen und eigene Termine.
+  brands:
+    status: done
+    comment: Icon in brand/ (icon.png 256 px, icon@2x.png 512 px), erzeugt mit tools/make_icon.py.
+  common-modules:
+    status: done
+    comment: Basisklasse in entity.py, Auslesen fremder Entitäten in settings.py.
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: done
+    comment: Keine Abhängigkeiten außer Home Assistant.
+  docs-actions:
+    status: exempt
+    comment: Keine eigenen Aktionen.
+  docs-conditions:
+    status: exempt
+    comment: Keine eigenen Bedingungen.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: Keine eigenen Trigger; das Ereignis door_window_manager_reminder ist im README beschrieben.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure:
+    status: exempt
+    comment: Keine Verbindung zu einem Gerät oder Dienst.
+  test-before-setup:
+    status: exempt
+    comment: Keine Verbindung zu einem Gerät oder Dienst.
+  unique-config-entry:
+    status: done
+    comment: Jeder Raumname nur einmal; höchstens ein Eintrag „Einstellungen“ (Unique-ID „settings“).
+
+  # Silber
+  action-exceptions:
+    status: exempt
+    comment: Keine eigenen Aktionen.
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: exempt
+    comment: Die Entitäten berechnen ihren Zustand selbst und sind immer verfügbar. Fenster ohne Wert behalten ihre letzte Stellung.
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: Ausfall und Rückkehr eines Fenstersensors je einmal auf INFO.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: Keine Zugangsdaten.
+  test-coverage:
+    status: done
+    comment: 100 % gegen HA 2025.1.4 und 2026.10.4.
+
+  # Gold
+  devices:
+    status: done
+    comment: Ein Gerät pro Raum.
+  diagnostics: todo
+  discovery:
+    status: exempt
+    comment: Nutzt vorhandene Entitäten, es gibt nichts zu entdecken.
+  discovery-update-info:
+    status: exempt
+    comment: Keine Discovery.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: todo
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Ein festes Gerät pro Raum.
+  entity-category:
+    status: todo
+    comment: Prüfen, ob der Schalter „Überwachung“ eine Kategorie bekommt.
+  entity-device-class:
+    status: done
+    comment: „Nächste Erinnerung“ ist ein Zeitstempel; für „Erinnerung“ passt keine Geräteklasse.
+  entity-disabled-by-default:
+    status: exempt
+    comment: Drei Entitäten pro Raum, alle werden gebraucht.
+  entity-translations: done
+  exception-translations:
+    status: exempt
+    comment: Wirft keine eigenen Fehler.
+  icon-translations: done
+  reconfiguration-flow:
+    status: todo
+    comment: Raum umbenennen.
+  repair-issues:
+    status: todo
+    comment: z. B. Fenster-Entität fehlt dauerhaft oder Notify-Entität gibt es nicht mehr.
+  stale-devices:
+    status: done
+    comment: Das Gerät gehört zum Eintrag und verschwindet mit ihm.
+
+  # Platin
+  async-dependency:
+    status: exempt
+    comment: Keine Bibliothek.
+  inject-websession:
+    status: exempt
+    comment: Keine Web-Verbindung.
+  strict-typing: todo

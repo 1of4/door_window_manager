@@ -1,0 +1,25 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "reminder": {
+        "default": "mdi:bell-outline",
+        "state": {
+          "on": "mdi:bell-ring"
+        }
+      }
+    },
+    "sensor": {
+      "next_reminder": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "switch": {
+      "monitoring": {
+        "default": "mdi:window-open-variant",
+        "state": {
+          "off": "mdi:bell-off-outline"
+        }
+      }
+    }
+  }
+}

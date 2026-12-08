@@ -1,0 +1,203 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DoorWindowManager",
+        "description": "What do you want to set up?",
+        "menu_options": {
+          "room": "Room",
+          "settings": "Settings (for all rooms)"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "description": "Applies to all rooms. There is only one settings entry.",
+        "data": {
+          "outdoor_temperature": "Outdoor temperature",
+          "rain_sensor": "Rain sensor",
+          "notify_entities": "Notify",
+          "persistent_notification": "Notification in Home Assistant"
+        },
+        "data_description": {
+          "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
+          "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected.",
+          "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
+        }
+      },
+      "room": {
+        "title": "Room",
+        "description": "Windows and doors of the room. Each has its own timer.",
+        "data": {
+          "name": "Name",
+          "windows": "Windows and doors",
+          "room_temperature": "Room temperature",
+          "heating": "Heating"
+        },
+        "data_description": {
+          "name": "Name of the room, used as the title of every reminder. Each name only once.",
+          "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
+          "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
+          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+        }
+      },
+      "timer": {
+        "title": "Timer",
+        "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
+        "data": {
+          "open_minutes": "Remind after (open)",
+          "tilted_minutes": "Remind after (tilted)",
+          "repeat_minutes": "Repeat every"
+        },
+        "data_description": {
+          "open_minutes": "Minutes a window may be fully open.",
+          "tilted_minutes": "Minutes a window may be tilted.",
+          "repeat_minutes": "Remind again while the window is still open. 0 = only once."
+        }
+      },
+      "conditions": {
+        "title": "Conditions",
+        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met.",
+        "data": {
+          "cond_colder": "Colder outside than inside",
+          "colder_margin": "Colder by at least",
+          "cond_below": "Outside below threshold",
+          "outdoor_threshold": "Outdoor threshold",
+          "cond_heating": "Heating is running",
+          "cond_rain": "Remind immediately when it rains"
+        },
+        "data_description": {
+          "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
+          "colder_margin": "Margin for \"Colder outside than inside\".",
+          "cond_below": "Outdoor temperature is below the following threshold.",
+          "outdoor_threshold": "Threshold for \"Outside below threshold\".",
+          "cond_heating": "The room's heating is currently heating.",
+          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions."
+        }
+      }
+    },
+    "error": {
+      "name_empty": "Please enter a name.",
+      "windows_missing": "Select at least one window or door.",
+      "room_temperature_missing": "This needs a room temperature.",
+      "outdoor_missing": "This needs an outdoor temperature in the settings.",
+      "heating_missing": "This needs a heating entity for the room.",
+      "rain_missing": "This needs a rain sensor in the settings."
+    },
+    "abort": {
+      "already_configured": "A room with this name already exists.",
+      "settings_exists": "The settings already exist. Change them via \"Configure\".",
+      "already_in_progress": "The settings are already being set up."
+    }
+  },
+  "options": {
+    "step": {
+      "settings": {
+        "title": "Settings",
+        "description": "Applies to all rooms. The rooms reload afterwards.",
+        "data": {
+          "outdoor_temperature": "Outdoor temperature",
+          "rain_sensor": "Rain sensor",
+          "notify_entities": "Notify",
+          "persistent_notification": "Notification in Home Assistant"
+        },
+        "data_description": {
+          "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
+          "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected.",
+          "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
+        }
+      },
+      "room": {
+        "title": "Room",
+        "description": "Windows and doors of the room. Each has its own timer.",
+        "data": {
+          "windows": "Windows and doors",
+          "room_temperature": "Room temperature",
+          "heating": "Heating"
+        },
+        "data_description": {
+          "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
+          "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
+          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+        }
+      },
+      "timer": {
+        "title": "Timer",
+        "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
+        "data": {
+          "open_minutes": "Remind after (open)",
+          "tilted_minutes": "Remind after (tilted)",
+          "repeat_minutes": "Repeat every"
+        },
+        "data_description": {
+          "open_minutes": "Minutes a window may be fully open.",
+          "tilted_minutes": "Minutes a window may be tilted.",
+          "repeat_minutes": "Remind again while the window is still open. 0 = only once."
+        }
+      },
+      "conditions": {
+        "title": "Conditions",
+        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met.",
+        "data": {
+          "cond_colder": "Colder outside than inside",
+          "colder_margin": "Colder by at least",
+          "cond_below": "Outside below threshold",
+          "outdoor_threshold": "Outdoor threshold",
+          "cond_heating": "Heating is running",
+          "cond_rain": "Remind immediately when it rains"
+        },
+        "data_description": {
+          "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
+          "colder_margin": "Margin for \"Colder outside than inside\".",
+          "cond_below": "Outdoor temperature is below the following threshold.",
+          "outdoor_threshold": "Threshold for \"Outside below threshold\".",
+          "cond_heating": "The room's heating is currently heating.",
+          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions."
+        }
+      }
+    },
+    "error": {
+      "windows_missing": "Select at least one window or door.",
+      "room_temperature_missing": "This needs a room temperature.",
+      "outdoor_missing": "This needs an outdoor temperature in the settings.",
+      "heating_missing": "This needs a heating entity for the room.",
+      "rain_missing": "This needs a rain sensor in the settings."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "reminder": {
+        "name": "Reminder",
+        "state": {
+          "on": "Reminded",
+          "off": "None"
+        },
+        "state_attributes": {
+          "windows": {
+            "name": "Windows"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "next_reminder": {
+        "name": "Next reminder"
+      }
+    },
+    "switch": {
+      "monitoring": {
+        "name": "Monitoring"
+      }
+    }
+  },
+  "notification": {
+    "title": "{room}",
+    "timer": "{window} has been {state} for {minutes} min.",
+    "rain": "It is raining and {window} is {state}.",
+    "temperatures": "Outside {outdoor}, inside {indoor}.",
+    "temperature_outdoor": "Outside {outdoor}.",
+    "state_open": "open",
+    "state_tilted": "tilted"
+  }
+}
