@@ -198,6 +198,17 @@
     "temperatures": "Outside {outdoor}, inside {indoor}.",
     "temperature_outdoor": "Outside {outdoor}.",
     "state_open": "open",
-    "state_tilted": "tilted"
+    "state_tilted": "tilted",
+    "reason_first": "{state} for more than {minutes} min",
+    "reason_repeat": "reminder {count}, repeated every {minutes} min",
+    "reason_waited": "due since {time}, conditions met only now",
+    "reason_rain": "it is raining, regardless of timer and conditions",
+    "cond_none": "no conditions",
+    "cond_colder": "colder outside than inside ({outdoor} ≤ {indoor} − {margin})",
+    "cond_colder_unknown": "colder outside than inside: no value, counts as met",
+    "cond_below": "outside below {threshold} ({outdoor})",
+    "cond_below_unknown": "outside below {threshold}: no value, counts as met",
+    "cond_heating": "heating is on",
+    "cond_heating_unknown": "heating: no value, counts as met"
   }
 }

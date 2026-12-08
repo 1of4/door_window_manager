@@ -78,6 +78,15 @@ class WindowLevel(IntEnum):
     OPEN = 2
 
 
+def _level_key(level: WindowLevel) -> str:
+    """Schlüssel für Texte und Ereignis: „open“ oder „tilted“."""
+    return WINDOW_OPEN if level is WindowLevel.OPEN else WINDOW_TILTED
+
+
+def _minutes(delta: timedelta) -> int:
+    return int(delta.total_seconds() // 60)
+
+
 def window_level(state: State | None) -> WindowLevel | None:
     """Stellung laut Sensor; None ohne Wert (unavailable, unknown, Entität fehlt).
 
@@ -104,6 +113,7 @@ class WindowWatch:
     reminders: int = 0  # Erinnerungen per Timer seit dem Öffnen
     reminded_at: datetime | None = None  # letzte Erinnerung per Timer
     rain_reminded: bool = False  # Regen-Erinnerung für den laufenden Regen gesendet
+    reason: str | None = None  # Grund der letzten Erinnerung (Text in der Sprache von HA)
     lost: bool = False  # Sensor ohne Wert (einmal protokolliert)
 
     @property
@@ -256,6 +266,7 @@ class RoomManager:
         watch.reminders = old.reminders
         watch.reminded_at = old.reminded_at
         watch.rain_reminded = old.rain_reminded
+        watch.reason = old.reason
         watch.lost = level is None
         if old.reminded_at is None:
             watch.due = old.since + self.durations[old.level] if old.since else None
@@ -297,6 +308,11 @@ class RoomManager:
         return [w.entity_id for w in self.windows.values() if w.reminded]
 
     @property
+    def reminder_reasons(self) -> dict[str, str]:
+        """Grund der letzten Erinnerung je offenem Fenster, an das erinnert wurde."""
+        return {w.entity_id: w.reason for w in self.windows.values() if w.reminded and w.reason}
+
+    @property
     def next_reminder(self) -> datetime | None:
         """Nächste geplante Erinnerung (ohne überfällige, die auf Bedingungen warten)."""
         now = dt_util.now()
@@ -305,21 +321,44 @@ class RoomManager:
             default=None,
         )
 
-    def conditions_met(self) -> bool:
-        """Alle eingeschalteten Bedingungen erfüllt.
+    def check_conditions(self) -> tuple[bool, list[str]]:
+        """Eingeschaltete Bedingungen prüfen: alle erfüllt? Dazu je Bedingung ein Text.
 
         Ohne Wert gilt eine Bedingung als erfüllt: lieber einmal zu oft erinnern.
         """
+        met = True
+        texts: list[str] = []
         outdoor = read_temperature(self.hass, self.outdoor_temperature)
-        if self.cond_colder and outdoor is not None:
+        if self.cond_colder:
             indoor = read_temperature(self.hass, self.room_temperature)
-            if indoor is not None and outdoor > indoor - self.colder_margin:
-                return False
-        if self.cond_below and outdoor is not None and outdoor >= self.outdoor_threshold:
-            return False
-        if self.cond_heating and heating_active(self.hass, self.heating) is False:
-            return False
-        return True
+            if outdoor is None or indoor is None:
+                texts.append(self._text("cond_colder_unknown"))
+            else:
+                met = met and outdoor <= indoor - self.colder_margin
+                texts.append(
+                    self._text(
+                        "cond_colder",
+                        outdoor=self._degrees(outdoor),
+                        indoor=self._degrees(indoor),
+                        margin=self._degrees(self.colder_margin),
+                    )
+                )
+        if self.cond_below:
+            threshold = self._degrees(self.outdoor_threshold)
+            if outdoor is None:
+                texts.append(self._text("cond_below_unknown", threshold=threshold))
+            else:
+                met = met and outdoor < self.outdoor_threshold
+                texts.append(
+                    self._text("cond_below", threshold=threshold, outdoor=self._degrees(outdoor))
+                )
+        if self.cond_heating:
+            heating = heating_active(self.hass, self.heating)
+            met = met and heating is not False
+            texts.append(
+                self._text("cond_heating_unknown" if heating is None else "cond_heating")
+            )
+        return met, texts
 
     # ------------------------------------------------------------------
     # Fenster
@@ -363,6 +402,7 @@ class RoomManager:
         watch.reminders = 0
         watch.reminded_at = None
         watch.rain_reminded = False
+        watch.reason = None
         LOGGER.debug("%s: %s %s, Erinnerung ab %s", self.name, watch.entity_id, level.name, watch.due)
 
     def _closed(self, watch: WindowWatch) -> None:
@@ -380,6 +420,7 @@ class RoomManager:
         watch.reminders = 0
         watch.reminded_at = None
         watch.rain_reminded = False
+        watch.reason = None
 
     # ------------------------------------------------------------------
     # Prüfen und erinnern
@@ -395,7 +436,7 @@ class RoomManager:
         self._cancel_timer()
         now = dt_util.now()
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
-        met: bool | None = None  # erst bei Bedarf auswerten
+        checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
         for watch in self.windows.values():
             if not watch.is_open:
                 continue
@@ -403,15 +444,19 @@ class RoomManager:
                 watch.rain_reminded = False  # nächster Regen erinnert wieder
             elif self.enabled and not watch.rain_reminded:
                 watch.rain_reminded = True
-                self._remind(watch, REASON_RAIN, now)
+                self._remind(watch, REASON_RAIN, now, self._text("reason_rain"))
             if self.enabled and watch.due is not None and watch.due <= now:
-                if met is None:
-                    met = self.conditions_met()
+                if checked is None:
+                    checked = self.check_conditions()
+                met, conditions = checked
                 if met:
+                    due = watch.due
                     watch.reminders += 1
                     watch.reminded_at = now
                     watch.due = now + self.repeat if self.repeat else None
-                    self._remind(watch, REASON_TIMER, now)
+                    self._remind(
+                        watch, REASON_TIMER, now, self._timer_reason(watch, due, now, conditions)
+                    )
         upcoming = [
             w.due for w in self.windows.values() if w.is_open and w.due and w.due > now
         ]
@@ -421,12 +466,38 @@ class RoomManager:
             )
         self._notify()
 
-    def _remind(self, watch: WindowWatch, reason: str, now: datetime) -> None:
-        """Ereignis auslösen und Nachrichten verschicken."""
+    def _timer_reason(
+        self, watch: WindowWatch, due: datetime, now: datetime, conditions: list[str]
+    ) -> str:
+        """Grund einer Erinnerung per Timer: welche Frist, ggf. gewartet, welche Bedingungen."""
+        if watch.reminders == 1:
+            parts = [
+                self._text(
+                    "reason_first",
+                    minutes=_minutes(self.durations[watch.level]),
+                    state=self._text(f"state_{_level_key(watch.level)}"),
+                )
+            ]
+        else:
+            parts = [
+                self._text(
+                    "reason_repeat", count=watch.reminders, minutes=_minutes(self.repeat)
+                )
+            ]
+        if now - due >= timedelta(minutes=1):
+            parts.append(
+                self._text("reason_waited", time=dt_util.as_local(due).strftime("%H:%M"))
+            )
+        parts.append(", ".join(conditions) if conditions else self._text("cond_none"))
+        return "; ".join(parts)
+
+    def _remind(self, watch: WindowWatch, reason: str, now: datetime, why: str) -> None:
+        """Ereignis auslösen und Nachrichten verschicken; why: Grund als Text."""
+        watch.reason = why
         state = self.hass.states.get(watch.entity_id)
         window_name = state.name if state is not None else watch.entity_id
-        minutes = int((now - watch.since).total_seconds() // 60) if watch.since else 0
-        level_key = "open" if watch.level is WindowLevel.OPEN else "tilted"
+        minutes = _minutes(now - watch.since) if watch.since else 0
+        level_key = _level_key(watch.level)
         level_text = self._text(f"state_{level_key}")
         if reason == REASON_RAIN:
             message = self._text("rain", window=window_name, state=level_text)
@@ -437,7 +508,7 @@ class RoomManager:
         if details := self._temperature_text():
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
-        LOGGER.info("%s: Erinnerung (%s) – %s", self.name, reason, message)
+        LOGGER.info("%s: Erinnerung (%s) – %s Grund: %s", self.name, reason, message, why)
 
         self.hass.bus.async_fire(
             EVENT_REMINDER,
@@ -449,6 +520,7 @@ class RoomManager:
                 "state": level_key,
                 "minutes": minutes,
                 "reason": reason,
+                "reason_text": why,
                 "count": watch.reminders,
             },
         )

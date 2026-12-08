@@ -104,7 +104,7 @@ sich später über *Konfigurieren* ändern.
 
 | Entität | Beschreibung |
 |---|---|
-| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. |
+| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). |
 | `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. |
 | `switch.<raum>_uberwachung` | Erinnerungen für den Raum ein/aus (bleibt nach einem Neustart erhalten) |
 
@@ -119,6 +119,7 @@ Bei jeder Erinnerung feuert `door_window_manager_reminder` mit:
 | `state` | `open` oder `tilted` |
 | `minutes` | Minuten seit dem Öffnen |
 | `reason` | `timer` oder `rain` |
+| `reason_text` | Grund als Text in der Sprache von Home Assistant (siehe *Grund einer Erinnerung*) |
 | `count` | Erinnerungen per Timer seit dem Öffnen |
 
 Beispiel: Bei Regen zusätzlich eine Durchsage machen.
@@ -137,6 +138,30 @@ automation:
           entity_id: notify.uberall_durchsagen
         data:
           message: "Es regnet, {{ trigger.event.data.window_name }} ist offen."
+```
+
+## Grund einer Erinnerung
+
+Zu jeder Erinnerung hält die Integration fest, warum sie gerade jetzt kam: welche Frist
+abgelaufen ist, ob sie auf die Bedingungen warten musste und welche Bedingungen mit welchen
+Werten erfüllt waren. Der Grund steht im Attribut `reasons` von `binary_sensor.<raum>_erinnerung`,
+im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt kurz.
+
+| Fall | Grund (Beispiel) |
+|---|---|
+| Erste Erinnerung | länger als 15 min gekippt; außen kälter als innen (-1,0 °C ≤ 19,7 °C − 1,0 °C) |
+| Wiederholung | 2. Erinnerung, Wiederholung alle 10 min; außen kälter als innen (…) |
+| Auf Bedingungen gewartet | länger als 10 min offen; fällig seit 13:05, Bedingungen erst jetzt erfüllt; … |
+| Sensor ohne Wert | …; außen kälter als innen: kein Wert, gilt als erfüllt |
+| Keine Bedingungen eingeschaltet | länger als 30 min gekippt; keine Bedingungen |
+| Regen | es regnet, unabhängig von Timer und Bedingungen |
+
+Im Log steht jede Erinnerung auf INFO mit Nachricht und Grund. Damit sie erscheint:
+
+```yaml
+logger:
+  logs:
+    custom_components.door_window_manager: info
 ```
 
 ## So arbeitet die Integration

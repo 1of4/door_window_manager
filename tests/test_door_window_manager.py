@@ -186,7 +186,11 @@ async def test_reminder_tilted_with_repeat(
         "state": "tilted",
         "minutes": 30,
         "reason": REASON_TIMER,
+        "reason_text": "tilted for more than 30 min; no conditions",
         "count": 1,
+    }
+    assert hass.states.get(REMINDER).attributes["reasons"] == {
+        WINDOW: "tilted for more than 30 min; no conditions"
     }
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
 
@@ -196,9 +200,11 @@ async def test_reminder_tilted_with_repeat(
     assert len(notify_calls) == 2
     assert events[1].data["count"] == 2
     assert events[1].data["state"] == "open"
+    assert events[1].data["reason_text"] == "reminder 2, repeated every 15 min; no conditions"
 
     await _set(hass, WINDOW, "closed")
     assert hass.states.get(REMINDER).state == "off"
+    assert hass.states.get(REMINDER).attributes["reasons"] == {}
     assert hass.states.get(NEXT).state == "unknown"
     await _advance(hass, freezer, 60)
     assert len(notify_calls) == 2
@@ -286,9 +292,13 @@ async def test_window_without_value_keeps_timer(
 
 
 async def test_colder_waits_until_met(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Außen nicht kälter: Erinnerung erst, wenn es draußen kälter wird."""
+    """Außen nicht kälter: Erinnerung erst, wenn es draußen kälter wird; Grund mit Werten."""
+    caplog.set_level(logging.INFO)
     _states(hass, outdoor="22", indoor="21")
     _settings(hass)
     await _start(hass, _room(hass, **{CONF_COND_COLDER: True, CONF_COLDER_MARGIN: 1.0}))
@@ -301,9 +311,17 @@ async def test_colder_waits_until_met(
     await _set(hass, OUTDOOR, "20.5")  # nur 0,5 °C kälter
     assert not notify_calls
 
+    await _advance(hass, freezer, 5)
     await _set(hass, OUTDOOR, "20")
     assert len(notify_calls) == 1
-    assert "has been open for 10 min" in notify_calls[0].data["message"]
+    assert "has been open for 15 min" in notify_calls[0].data["message"]
+    due = dt_util.as_local(START + timedelta(minutes=10)).strftime("%H:%M")
+    reason = (
+        f"open for more than 10 min; due since {due}, conditions met only now; "
+        "colder outside than inside (20.0 °C ≤ 21.0 °C − 1.0 °C)"
+    )
+    assert hass.states.get(REMINDER).attributes["reasons"] == {WINDOW: reason}
+    assert f"Grund: {reason}" in caplog.text
 
 
 async def test_condition_without_value_counts_as_met(
@@ -311,11 +329,26 @@ async def test_condition_without_value_counts_as_met(
 ) -> None:
     _states(hass, outdoor="unavailable")
     _settings(hass)
-    await _start(hass, _room(hass, **{CONF_COND_COLDER: True, CONF_COND_BELOW: True}))
+    await _start(
+        hass,
+        _room(
+            hass,
+            **{
+                CONF_COND_COLDER: True,
+                CONF_COND_BELOW: True,
+                CONF_HEATING: HEATING,  # ohne Zustand
+                CONF_COND_HEATING: True,
+            },
+        ),
+    )
 
     await _set(hass, WINDOW, "open")
     await _advance(hass, freezer, 10)
     assert notify_calls[0].data["message"] == "Fenster Bad has been open for 10 min."
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
+        "open for more than 10 min; colder outside than inside: no value, counts as met, "
+        "outside below 12.0 °C: no value, counts as met, heating: no value, counts as met"
+    )
 
 
 async def test_below_threshold(
@@ -331,6 +364,9 @@ async def test_below_threshold(
 
     await _set(hass, OUTDOOR, "11.5")
     assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
+        "open for more than 10 min; outside below 12.0 °C (11.5 °C)"
+    )
 
 
 async def test_heating(hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls) -> None:
@@ -345,6 +381,9 @@ async def test_heating(hass: HomeAssistant, freezer: FrozenDateTimeFactory, noti
 
     await _set(hass, HEATING, "heat", hvac_action="heating")
     assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
+        "open for more than 10 min; heating is on"
+    )
 
 
 async def test_rain_reminds_immediately(
@@ -363,6 +402,7 @@ async def test_rain_reminds_immediately(
         "It is raining and Fenster Bad is tilted. Outside 25.0 °C, inside 21.0 °C."
     )
     assert events[0].data["reason"] == REASON_RAIN
+    assert events[0].data["reason_text"] == "it is raining, regardless of timer and conditions"
     assert hass.states.get(REMINDER).state == "on"
 
     await _advance(hass, freezer, 1)
@@ -450,6 +490,9 @@ async def test_german_texts(
         "Fenster Bad ist seit 30 min gekippt. Draußen 4,2 °C, drinnen 21,0 °C."
     )
     assert hass.states.get("binary_sensor.bad_erinnerung").state == "on"
+    assert hass.states.get("binary_sensor.bad_erinnerung").attributes["reasons"] == {
+        WINDOW: "länger als 30 min gekippt; keine Bedingungen"
+    }
 
 
 async def test_only_outdoor_temperature_known(
@@ -576,6 +619,9 @@ async def test_reload_keeps_reminder_state(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).state == "on"
+    assert hass.states.get(REMINDER).attributes["reasons"] == {
+        WINDOW: "tilted for more than 30 min; no conditions"
+    }
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
 
     await _advance(hass, freezer, 10)
@@ -960,4 +1006,15 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "temperature_outdoor",
             "state_open",
             "state_tilted",
+            "reason_first",
+            "reason_repeat",
+            "reason_waited",
+            "reason_rain",
+            "cond_none",
+            "cond_colder",
+            "cond_colder_unknown",
+            "cond_below",
+            "cond_below_unknown",
+            "cond_heating",
+            "cond_heating_unknown",
         }, file.name

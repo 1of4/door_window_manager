@@ -38,4 +38,7 @@ class ReminderSensor(RoomEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"windows": self._manager.reminder_windows}
+        return {
+            "windows": self._manager.reminder_windows,
+            "reasons": self._manager.reminder_reasons,
+        }

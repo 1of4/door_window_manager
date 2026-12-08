@@ -198,6 +198,17 @@
     "temperatures": "Draußen {outdoor}, drinnen {indoor}.",
     "temperature_outdoor": "Draußen {outdoor}.",
     "state_open": "offen",
-    "state_tilted": "gekippt"
+    "state_tilted": "gekippt",
+    "reason_first": "länger als {minutes} min {state}",
+    "reason_repeat": "{count}. Erinnerung, Wiederholung alle {minutes} min",
+    "reason_waited": "fällig seit {time}, Bedingungen erst jetzt erfüllt",
+    "reason_rain": "es regnet, unabhängig von Timer und Bedingungen",
+    "cond_none": "keine Bedingungen",
+    "cond_colder": "außen kälter als innen ({outdoor} ≤ {indoor} − {margin})",
+    "cond_colder_unknown": "außen kälter als innen: kein Wert, gilt als erfüllt",
+    "cond_below": "außen unter {threshold} ({outdoor})",
+    "cond_below_unknown": "außen unter {threshold}: kein Wert, gilt als erfüllt",
+    "cond_heating": "Heizung läuft",
+    "cond_heating_unknown": "Heizung: kein Wert, gilt als erfüllt"
   }
 }
