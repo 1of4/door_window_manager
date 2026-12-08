@@ -12,6 +12,7 @@ from homeassistant.util.hass_dict import HassKey
 from .const import (
     CONF_ENTRY_TYPE,
     CONF_MEMBERS,
+    DEFAULT_ROOM,
     DEFAULT_SETTINGS,
     DOMAIN,
     ENTRY_TYPE_GROUP,
@@ -61,10 +62,14 @@ def find_group(hass: HomeAssistant, room_entry_id: str) -> ConfigEntry | None:
 
 
 def group_options(group: ConfigEntry | None) -> dict[str, Any]:
-    """Timer und Bedingungen, die eine Gruppe ihren Räumen vorgibt."""
+    """Timer und Bedingungen, die eine Gruppe ihren Räumen vorgibt.
+
+    Fehlt ein Wert (Gruppe aus einer älteren Version), gilt die Voreinstellung, nicht der
+    Wert des Raums: Eine Gruppe gibt immer alles vor.
+    """
     if group is None:
         return {}
-    return {key: group.options[key] for key in GROUP_KEYS if key in group.options}
+    return {key: group.options.get(key, DEFAULT_ROOM[key]) for key in GROUP_KEYS}
 
 
 def group_enabled(hass: HomeAssistant, group_entry_id: str | None) -> bool:

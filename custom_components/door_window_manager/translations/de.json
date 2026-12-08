@@ -70,14 +70,17 @@
       },
       "conditions": {
         "title": "Bedingungen",
-        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt.",
+        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird gar nicht erinnert, auch nicht bei Regen; was in ihr fällig wird, kommt an ihrem Ende.",
         "data": {
           "cond_colder": "Außen kälter als innen",
           "colder_margin": "Mindestens kälter um",
           "cond_below": "Außen unter Grenzwert",
           "outdoor_threshold": "Grenzwert außen",
           "cond_heating": "Heizung läuft",
-          "cond_rain": "Bei Regen sofort erinnern"
+          "cond_rain": "Bei Regen sofort erinnern",
+          "cond_quiet": "Ruhezeit",
+          "quiet_start": "Ruhezeit von",
+          "quiet_end": "Ruhezeit bis"
         },
         "data_description": {
           "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
@@ -85,7 +88,10 @@
           "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
           "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
           "cond_heating": "Die Heizung des Raums heizt gerade.",
-          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen."
+          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (nicht in der Ruhezeit).",
+          "cond_quiet": "In dieser Zeit keine Erinnerungen, auch nicht bei Regen. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+          "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
+          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht)."
         }
       }
     },
@@ -98,7 +104,8 @@
       "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen.",
       "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
       "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
-      "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung."
+      "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
+      "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich."
     },
     "abort": {
       "already_configured": "Ein Raum oder eine Gruppe mit diesem Namen existiert bereits.",
@@ -178,14 +185,17 @@
       },
       "conditions": {
         "title": "Bedingungen",
-        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt.",
+        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird gar nicht erinnert, auch nicht bei Regen; was in ihr fällig wird, kommt an ihrem Ende.",
         "data": {
           "cond_colder": "Außen kälter als innen",
           "colder_margin": "Mindestens kälter um",
           "cond_below": "Außen unter Grenzwert",
           "outdoor_threshold": "Grenzwert außen",
           "cond_heating": "Heizung läuft",
-          "cond_rain": "Bei Regen sofort erinnern"
+          "cond_rain": "Bei Regen sofort erinnern",
+          "cond_quiet": "Ruhezeit",
+          "quiet_start": "Ruhezeit von",
+          "quiet_end": "Ruhezeit bis"
         },
         "data_description": {
           "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
@@ -193,7 +203,10 @@
           "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
           "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
           "cond_heating": "Die Heizung des Raums heizt gerade.",
-          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen."
+          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (nicht in der Ruhezeit).",
+          "cond_quiet": "In dieser Zeit keine Erinnerungen, auch nicht bei Regen. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+          "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
+          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht)."
         }
       }
     },
@@ -207,7 +220,8 @@
       "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
       "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
       "group_needs_room_temperature": "Die Gruppe prüft „Außen kälter als innen“, dafür braucht der Raum eine Raumtemperatur.",
-      "group_needs_heating": "Die Gruppe prüft „Heizung läuft“, dafür braucht der Raum eine Heizung."
+      "group_needs_heating": "Die Gruppe prüft „Heizung läuft“, dafür braucht der Raum eine Heizung.",
+      "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich."
     }
   },
   "entity": {
@@ -254,6 +268,7 @@
     "cond_below": "außen unter {threshold} ({outdoor})",
     "cond_below_unknown": "außen unter {threshold}: kein Wert, gilt als erfüllt",
     "cond_heating": "Heizung läuft",
-    "cond_heating_unknown": "Heizung: kein Wert, gilt als erfüllt"
+    "cond_heating_unknown": "Heizung: kein Wert, gilt als erfüllt",
+    "reason_quiet": "fällig seit {time}, Ruhezeit {start}–{end}"
   }
 }

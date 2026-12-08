@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from enum import IntEnum
 from typing import Any
 
@@ -49,6 +49,7 @@ from .const import (
     CONF_COND_BELOW,
     CONF_COND_COLDER,
     CONF_COND_HEATING,
+    CONF_COND_QUIET,
     CONF_COND_RAIN,
     CONF_HEATING,
     CONF_NOTIFY_ENTITIES,
@@ -56,6 +57,8 @@ from .const import (
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
     CONF_PERSISTENT,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
@@ -148,6 +151,7 @@ class WindowWatch:
     rain_reminded: bool = False  # Regen-Erinnerung für den laufenden Regen gesendet
     reason: str | None = None  # Grund der letzten Erinnerung (Text in der Sprache von HA)
     lost: bool = False  # Sensor ohne Wert (einmal protokolliert)
+    quiet_held: bool = False  # fällige Erinnerung wegen der Ruhezeit zurückgehalten
 
     @property
     def is_open(self) -> bool:
@@ -232,6 +236,13 @@ class RoomManager:
         self.outdoor_threshold = float(opts[CONF_OUTDOOR_THRESHOLD])
         self.cond_heating = bool(opts[CONF_COND_HEATING])
         self.cond_rain = bool(opts[CONF_COND_RAIN])
+        # Ruhezeit (Beginn, Ende) in Ortszeit; Ende vor Beginn = über Mitternacht
+        self.quiet: tuple[time, time] | None = None
+        if opts[CONF_COND_QUIET]:
+            start = dt_util.parse_time(str(opts[CONF_QUIET_START]))
+            end = dt_util.parse_time(str(opts[CONF_QUIET_END]))
+            if start is not None and end is not None and start != end:
+                self.quiet = (start, end)
 
         # Stand der Einstellungen beim Laden; ändern sie sich, lädt der Raum neu.
         self.settings = settings_options(hass)
@@ -461,27 +472,62 @@ class RoomManager:
         """Offene Fenster: Stellung, offen seit, nächste Erinnerung, Zahl der Erinnerungen.
 
         „due“ in der Vergangenheit: fällig, wartet auf die Bedingungen (oder Überwachung aus).
-        Ohne „due“ ist nichts mehr geplant (keine Wiederholung).
+        Ohne „due“ ist nichts mehr geplant (keine Wiederholung). Fällt der Termin in die
+        Ruhezeit, steht dort ihr Ende und „quiet“ ist true.
         """
-        return {
-            w.entity_id: {
+        now = dt_util.now()
+        windows = {}
+        for w in self.windows.values():
+            if not w.is_open:
+                continue
+            planned = self._planned(w, now)
+            windows[w.entity_id] = {
                 "state": _level_key(w.level),
                 "since": _iso(w.since),
-                "due": _iso(w.due),
+                "due": _iso(planned),
                 "reminders": w.reminders,
+                "quiet": planned != w.due,
             }
-            for w in self.windows.values()
-            if w.is_open
-        }
+        return windows
 
     @property
     def next_reminder(self) -> datetime | None:
         """Nächste geplante Erinnerung (ohne überfällige, die auf Bedingungen warten)."""
         now = dt_util.now()
         return min(
-            (w.due for w in self.windows.values() if w.is_open and w.due and w.due > now),
+            (
+                planned
+                for w in self.windows.values()
+                if w.is_open and (planned := self._planned(w, now)) and planned > now
+            ),
             default=None,
         )
+
+    def quiet_until(self, at: datetime) -> datetime | None:
+        """Ende der Ruhezeit, in die „at“ fällt; None außerhalb (oder ohne Ruhezeit)."""
+        if self.quiet is None:
+            return None
+        start, end = self.quiet
+        local = dt_util.as_local(at)
+        clock = local.time()
+        if start < end:  # am Tag, z. B. 13:00–15:00
+            if not start <= clock < end:
+                return None
+            day = local.date()
+        elif clock >= start:  # über Mitternacht, vor Mitternacht
+            day = local.date() + timedelta(days=1)
+        elif clock < end:  # über Mitternacht, nach Mitternacht
+            day = local.date()
+        else:
+            return None
+        return datetime.combine(day, end, tzinfo=local.tzinfo)
+
+    def _planned(self, watch: WindowWatch, now: datetime) -> datetime | None:
+        """Wann die Erinnerung frühestens kommt: ihr Termin, fällt er (oder jetzt) in die
+        Ruhezeit, deren Ende. In der Vergangenheit: wartet auf die Bedingungen."""
+        if watch.due is None:
+            return None
+        return self.quiet_until(max(watch.due, now)) or watch.due
 
     def check_conditions(self) -> tuple[bool, list[str]]:
         """Eingeschaltete Bedingungen prüfen: alle erfüllt? Dazu je Bedingung ein Text.
@@ -570,6 +616,7 @@ class RoomManager:
         watch.reminded_at = None
         watch.rain_reminded = False
         watch.reason = None
+        watch.quiet_held = False
         LOGGER.debug("%s: %s %s, Erinnerung ab %s", self.name, watch.entity_id, level.name, watch.due)
 
     def _closed(self, watch: WindowWatch) -> None:
@@ -588,6 +635,7 @@ class RoomManager:
         watch.reminded_at = None
         watch.rain_reminded = False
         watch.reason = None
+        watch.quiet_held = False
 
     # ------------------------------------------------------------------
     # Prüfen und erinnern
@@ -607,6 +655,9 @@ class RoomManager:
             return
         now = dt_util.now()
         active = self.active
+        # Ruhezeit: nichts verschicken, auch nicht bei Regen; ihr Ende holt es nach
+        quiet_until = self.quiet_until(now)
+        remind = active and quiet_until is None
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
         checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
         for watch in self.windows.values():
@@ -614,24 +665,32 @@ class RoomManager:
                 continue
             if not raining:
                 watch.rain_reminded = False  # nächster Regen erinnert wieder
-            elif active and not watch.rain_reminded:
+            elif remind and not watch.rain_reminded:
                 watch.rain_reminded = True
                 self._remind(watch, REASON_RAIN, now, self._text("reason_rain"))
-            if active and watch.due is not None and watch.due <= now:
-                if checked is None:
-                    checked = self.check_conditions()
-                met, conditions = checked
-                if met:
-                    due = watch.due
-                    watch.reminders += 1
-                    watch.reminded_at = now
-                    watch.due = now + self.repeat if self.repeat else None
-                    self._remind(
-                        watch, REASON_TIMER, now, self._timer_reason(watch, due, now, conditions)
-                    )
+            if not active or watch.due is None or watch.due > now:
+                continue
+            if quiet_until is not None:
+                watch.quiet_held = True
+                continue
+            if checked is None:
+                checked = self.check_conditions()
+            met, conditions = checked
+            if met:
+                due = watch.due
+                watch.reminders += 1
+                watch.reminded_at = now
+                watch.due = now + self.repeat if self.repeat else None
+                self._remind(
+                    watch, REASON_TIMER, now, self._timer_reason(watch, due, now, conditions)
+                )
+                watch.quiet_held = False
+        open_windows = [w for w in self.windows.values() if w.is_open]
         upcoming = [
-            w.due for w in self.windows.values() if w.is_open and w.due and w.due > now
+            planned for w in open_windows if (planned := self._planned(w, now)) and planned > now
         ]
+        if quiet_until is not None and open_windows:
+            upcoming.append(quiet_until)  # z. B. Regen, der in der Ruhezeit begann
         if upcoming:
             self._unsub_timer = async_track_point_in_time(
                 self.hass, self._async_check, min(upcoming)
@@ -657,7 +716,17 @@ class RoomManager:
                     "reason_repeat", count=watch.reminders, minutes=_minutes(self.repeat)
                 )
             ]
-        if now - due >= timedelta(minutes=1):
+        if self.quiet is not None and (watch.quiet_held or self.quiet_until(due)):
+            # Fällig in der Ruhezeit oder in ihr wegen der Bedingungen zurückgehalten
+            parts.append(
+                self._text(
+                    "reason_quiet",
+                    time=dt_util.as_local(due).strftime("%H:%M"),
+                    start=self.quiet[0].strftime("%H:%M"),
+                    end=self.quiet[1].strftime("%H:%M"),
+                )
+            )
+        elif now - due >= timedelta(minutes=1):
             parts.append(
                 self._text("reason_waited", time=dt_util.as_local(due).strftime("%H:%M"))
             )

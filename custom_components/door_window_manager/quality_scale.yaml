@@ -1,5 +1,5 @@
 # Integration Quality Scale: https://contributors.home-assistant.io/core/quality-scale/rules/
-# Stand 0.5.0: Bronze und Silber erfüllt. Hassfest prüft diese
+# Stand 0.6.0: Bronze und Silber erfüllt. Hassfest prüft diese
 # Datei nur bei Core-Integrationen, hier dient sie als Checkliste.
 rules:
   # Bronze
@@ -71,7 +71,7 @@ rules:
   # Gold
   devices:
     status: done
-    comment: Ein Gerät pro Raum.
+    comment: Ein Gerät pro Raum und pro Gruppe; das Gerät eines Raums ist über das seiner Gruppe verbunden.
   diagnostics: todo
   discovery:
     status: exempt
@@ -88,7 +88,7 @@ rules:
   docs-use-cases: done
   dynamic-devices:
     status: exempt
-    comment: Ein festes Gerät pro Raum.
+    comment: Ein festes Gerät pro Raum bzw. Gruppe.
   entity-category:
     status: todo
     comment: Prüfen, ob der Schalter „Überwachung“ eine Kategorie bekommt.

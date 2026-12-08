@@ -70,14 +70,17 @@
       },
       "conditions": {
         "title": "Conditions",
-        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met.",
+        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders at all, not even for rain; anything due during it comes when it ends.",
         "data": {
           "cond_colder": "Colder outside than inside",
           "colder_margin": "Colder by at least",
           "cond_below": "Outside below threshold",
           "outdoor_threshold": "Outdoor threshold",
           "cond_heating": "Heating is running",
-          "cond_rain": "Remind immediately when it rains"
+          "cond_rain": "Remind immediately when it rains",
+          "cond_quiet": "Quiet time",
+          "quiet_start": "Quiet time from",
+          "quiet_end": "Quiet time until"
         },
         "data_description": {
           "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
@@ -85,7 +88,10 @@
           "cond_below": "Outdoor temperature is below the following threshold.",
           "outdoor_threshold": "Threshold for \"Outside below threshold\".",
           "cond_heating": "The room's heating is currently heating.",
-          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions."
+          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (not during quiet time).",
+          "cond_quiet": "No reminders during this time, not even for rain. Anything due during it comes when it ends, if the window is still open and the conditions are met.",
+          "quiet_start": "Start of the quiet time, e.g. 22:00.",
+          "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight)."
         }
       }
     },
@@ -98,7 +104,8 @@
       "rain_missing": "This needs a rain sensor in the settings.",
       "member_in_other_group": "At least one of the rooms already belongs to another group.",
       "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
-      "member_heating_missing": "Every room of the group needs a heating entity for this."
+      "member_heating_missing": "Every room of the group needs a heating entity for this.",
+      "quiet_empty": "Start and end of the quiet time are the same."
     },
     "abort": {
       "already_configured": "A room or group with this name already exists.",
@@ -178,14 +185,17 @@
       },
       "conditions": {
         "title": "Conditions",
-        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met.",
+        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders at all, not even for rain; anything due during it comes when it ends.",
         "data": {
           "cond_colder": "Colder outside than inside",
           "colder_margin": "Colder by at least",
           "cond_below": "Outside below threshold",
           "outdoor_threshold": "Outdoor threshold",
           "cond_heating": "Heating is running",
-          "cond_rain": "Remind immediately when it rains"
+          "cond_rain": "Remind immediately when it rains",
+          "cond_quiet": "Quiet time",
+          "quiet_start": "Quiet time from",
+          "quiet_end": "Quiet time until"
         },
         "data_description": {
           "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
@@ -193,7 +203,10 @@
           "cond_below": "Outdoor temperature is below the following threshold.",
           "outdoor_threshold": "Threshold for \"Outside below threshold\".",
           "cond_heating": "The room's heating is currently heating.",
-          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions."
+          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (not during quiet time).",
+          "cond_quiet": "No reminders during this time, not even for rain. Anything due during it comes when it ends, if the window is still open and the conditions are met.",
+          "quiet_start": "Start of the quiet time, e.g. 22:00.",
+          "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight)."
         }
       }
     },
@@ -207,7 +220,8 @@
       "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
       "member_heating_missing": "Every room of the group needs a heating entity for this.",
       "group_needs_room_temperature": "The group checks \"Colder outside than inside\", so the room needs a room temperature.",
-      "group_needs_heating": "The group checks \"Heating is running\", so the room needs a heating entity."
+      "group_needs_heating": "The group checks \"Heating is running\", so the room needs a heating entity.",
+      "quiet_empty": "Start and end of the quiet time are the same."
     }
   },
   "entity": {
@@ -254,6 +268,7 @@
     "cond_below": "outside below {threshold} ({outdoor})",
     "cond_below_unknown": "outside below {threshold}: no value, counts as met",
     "cond_heating": "heating is on",
-    "cond_heating_unknown": "heating: no value, counts as met"
+    "cond_heating_unknown": "heating: no value, counts as met",
+    "reason_quiet": "due since {time}, quiet time {start}–{end}"
   }
 }

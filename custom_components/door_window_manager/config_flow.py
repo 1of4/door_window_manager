@@ -22,6 +22,7 @@ from .const import (
     CONF_COND_BELOW,
     CONF_COND_COLDER,
     CONF_COND_HEATING,
+    CONF_COND_QUIET,
     CONF_COND_RAIN,
     CONF_ENTRY_TYPE,
     CONF_HEATING,
@@ -30,6 +31,8 @@ from .const import (
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
     CONF_PERSISTENT,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
@@ -76,6 +79,7 @@ OUTDOOR_SELECTOR = selector.EntitySelector(
 RAIN_SELECTOR = selector.EntitySelector({"filter": [{"domain": "binary_sensor"}]})
 NOTIFY_SELECTOR = selector.EntitySelector({"filter": [{"domain": "notify"}], "multiple": True})
 SWITCH_SELECTOR = selector.BooleanSelector()
+TIME_SELECTOR = selector.TimeSelector()
 
 
 def _minutes(minimum: int) -> selector.NumberSelector:
@@ -206,6 +210,9 @@ def conditions_schema(values: Mapping[str, Any]) -> vol.Schema:
             ): _degrees(-20, 30),
             vol.Required(CONF_COND_HEATING, default=values[CONF_COND_HEATING]): SWITCH_SELECTOR,
             vol.Required(CONF_COND_RAIN, default=values[CONF_COND_RAIN]): SWITCH_SELECTOR,
+            vol.Required(CONF_COND_QUIET, default=values[CONF_COND_QUIET]): SWITCH_SELECTOR,
+            vol.Required(CONF_QUIET_START, default=values[CONF_QUIET_START]): TIME_SELECTOR,
+            vol.Required(CONF_QUIET_END, default=values[CONF_QUIET_END]): TIME_SELECTOR,
         }
     )
 
@@ -245,6 +252,8 @@ def conditions_errors(
         errors[CONF_COND_HEATING] = f"{prefix}heating_missing"
     if values[CONF_COND_RAIN] and not settings.get(CONF_RAIN_SENSOR):
         errors[CONF_COND_RAIN] = "rain_missing"
+    if values[CONF_COND_QUIET] and values[CONF_QUIET_START] == values[CONF_QUIET_END]:
+        errors[CONF_QUIET_END] = "quiet_empty"
     return errors
 
 

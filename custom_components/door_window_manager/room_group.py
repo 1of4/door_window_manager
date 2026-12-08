@@ -23,6 +23,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import SIGNAL_ROOM_UPDATED
@@ -31,6 +32,31 @@ from .settings import DATA_GROUP_ENABLED, group_enabled, group_members
 
 # Räume in diesen Zuständen zählen mit (beim Laden schon, beim Entladen nicht mehr)
 _COUNTED_STATES = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS)
+
+
+def _entry_device(hass: HomeAssistant, entry_id: str) -> dr.DeviceEntry | None:
+    """Gerät eines Raums oder einer Gruppe (jeder Eintrag hat genau eins)."""
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
+    return devices[0] if devices else None
+
+
+@callback
+def async_link_room_device(
+    hass: HomeAssistant, room_entry_id: str, group_entry_id: str | None
+) -> None:
+    """Gerät des Raums „verbunden über“ das Gerät seiner Gruppe, ohne Gruppe über keins.
+
+    Direkt im Geräteregister statt per via_device in DeviceInfo: Fehlt via_device dort, lässt
+    HA eine alte Verbindung stehen (Raum hat die Gruppe verlassen), und beim Laden des Raums
+    gibt es das Gerät einer neuen Gruppe noch nicht. Deshalb verbindet auch die Gruppe ihre
+    Räume, sobald ihr Gerät da ist.
+    """
+    if (device := _entry_device(hass, room_entry_id)) is None:
+        return
+    via = _entry_device(hass, group_entry_id) if group_entry_id else None
+    via_device_id = via.id if via else None
+    if device.via_device_id != via_device_id:
+        dr.async_get(hass).async_update_device(device.id, via_device_id=via_device_id)
 
 
 class GroupManager:
@@ -52,6 +78,9 @@ class GroupManager:
 
     @callback
     def async_start(self) -> None:
+        """Nach dem Anlegen der Entitäten (dann gibt es das Gerät der Gruppe)."""
+        for entry_id in self.members:
+            async_link_room_device(self.hass, entry_id, self.entry.entry_id)
         self._unsubs.append(
             async_dispatcher_connect(self.hass, SIGNAL_ROOM_UPDATED, self._async_room_updated)
         )

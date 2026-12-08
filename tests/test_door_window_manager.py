@@ -1,6 +1,6 @@
 """Tests für DoorWindowManager: Config-Flow, Timer, Bedingungen und Erinnerungen."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 import json
 import logging
 from pathlib import Path
@@ -19,6 +19,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import CoreState, HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -34,6 +35,7 @@ from custom_components.door_window_manager.const import (
     CONF_COND_BELOW,
     CONF_COND_COLDER,
     CONF_COND_HEATING,
+    CONF_COND_QUIET,
     CONF_COND_RAIN,
     CONF_ENTRY_TYPE,
     CONF_HEATING,
@@ -43,6 +45,8 @@ from custom_components.door_window_manager.const import (
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
     CONF_PERSISTENT,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
@@ -156,6 +160,16 @@ def _group(
     )
     entry.add_to_hass(hass)
     return entry
+
+
+def _linked_group(hass: HomeAssistant, entry: MockConfigEntry) -> str | None:
+    """Eintrags-ID des Geräts, über das das Gerät des Eintrags verbunden ist."""
+    registry = dr.async_get(hass)
+    (device,) = dr.async_entries_for_config_entry(registry, entry.entry_id)
+    if device.via_device_id is None:
+        return None
+    (identifier,) = registry.async_get(device.via_device_id).identifiers
+    return identifier[1]
 
 
 async def _start(hass: HomeAssistant, entry: MockConfigEntry) -> None:
@@ -459,6 +473,91 @@ async def test_rain_reminds_immediately(
     await _set(hass, WINDOW, "closed")
     await _set(hass, WINDOW, "open")
     assert len(notify_calls) == 3
+
+
+def _quiet(start: str, end: str) -> dict:
+    return {CONF_COND_QUIET: True, CONF_QUIET_START: start, CONF_QUIET_END: end}
+
+
+async def test_quiet_time_overnight(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Ruhezeit über Mitternacht: keine Erinnerung, auch nicht bei Regen; ihr Ende holt es nach.
+
+    Die Tests laufen in US/Pacific: START ist dort 00:00.
+    """
+    _states(hass)
+    _settings(hass)
+    room = _room(
+        hass, **{CONF_COND_RAIN: True, CONF_COND_COLDER: True}, **_quiet("22:00:00", "06:00:00")
+    )
+    await _start(hass, room)
+    end = START + timedelta(hours=6)  # 06:00 Ortszeit
+    assert room.runtime_data.quiet_until(START - timedelta(hours=1)) == end  # 23:00 am Vortag
+    assert room.runtime_data.quiet_until(START - timedelta(hours=3)) is None  # 21:00
+
+    await _set(hass, WINDOW, "tilted")  # fällig 00:30, in der Ruhezeit
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == end
+    window = hass.states.get(NEXT).attributes["open_windows"][WINDOW]
+    assert dt_util.parse_datetime(window["due"]) == end
+    assert window["quiet"] is True
+
+    await _advance(hass, freezer, 31)
+    await _set(hass, RAIN, "on")
+    assert notify_calls == []
+    assert hass.states.get(REMINDER).state == "off"
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == end
+
+    # 06:00: Regen und Timer, der Grund nennt die Ruhezeit
+    await _advance(hass, freezer, 329)
+    assert len(notify_calls) == 2
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
+        "tilted for more than 30 min; due since 00:30, quiet time 22:00–06:00; "
+        "colder outside than inside (5.0 °C ≤ 21.0 °C − 1.0 °C)"
+    )
+    window = hass.states.get(NEXT).attributes["open_windows"][WINDOW]
+    assert window["quiet"] is False
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == end + timedelta(minutes=15)
+
+    # Außerhalb der Ruhezeit wie gewohnt
+    await _advance(hass, freezer, 15)
+    assert len(notify_calls) == 3
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW].startswith(
+        "reminder 2, repeated every 15 min; colder"
+    )
+
+
+async def test_quiet_time_daytime(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Ruhezeit am Tag (Beginn vor Ende); davor und danach wird normal erinnert."""
+    _states(hass)
+    _settings(hass)
+    room = _room(hass, **_quiet("00:10:00", "00:20:00"))
+    await _start(hass, room)
+    assert room.runtime_data.quiet == (time(0, 10), time(0, 20))
+
+    await _set(hass, WINDOW, "open")  # fällig 00:10 = Beginn der Ruhezeit
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=20)
+    await _advance(hass, freezer, 10)
+    assert notify_calls == []
+    await _advance(hass, freezer, 10)
+    assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
+        "open for more than 10 min; due since 00:10, quiet time 00:10–00:20; no conditions"
+    )
+
+
+async def test_quiet_time_invalid(hass: HomeAssistant) -> None:
+    """Beginn = Ende oder unlesbare Zeit (nur von Hand möglich): keine Ruhezeit."""
+    _states(hass)
+    _settings(hass)
+    same = _room(hass, **_quiet("22:00:00", "22:00:00"))
+    broken = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]}, **_quiet("spät", "06:00:00"))
+    await _start(hass, same)
+    assert same.runtime_data.quiet is None
+    assert broken.runtime_data.quiet is None
+    assert same.runtime_data.quiet_until(dt_util.now()) is None
 
 
 # ----------------------------------------------------------------------
@@ -1087,6 +1186,8 @@ async def test_group_changes_reload_rooms(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(notify_calls) == 1
     assert bad.runtime_data.group_entry_id == group.entry_id
+    assert _linked_group(hass, bad) == group.entry_id
+    assert _linked_group(hass, kueche) is None
     assert kueche.runtime_data is first_kueche
     assert hass.states.get(GROUP_REMINDER).state == "on"
     # Wiederholung ab der letzten Erinnerung (08:30) im Takt der Gruppe
@@ -1116,6 +1217,38 @@ async def test_group_changes_reload_rooms(
     assert bad.runtime_data.active is True
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
     assert len(notify_calls) == 1
+
+
+async def test_group_device_links(hass: HomeAssistant) -> None:
+    """Das Gerät eines Raums ist über das seiner Gruppe verbunden, solange er dazugehört."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    group = _group(hass, [bad, kueche])  # lädt nach den Räumen und verbindet sie dann
+    await _start(hass, bad)
+    assert _linked_group(hass, bad) == group.entry_id
+    assert _linked_group(hass, kueche) == group.entry_id
+
+    # Lädt der Raum allein neu, verbindet er sich selbst mit dem Gerät der Gruppe
+    registry = dr.async_get(hass)
+    (device,) = dr.async_entries_for_config_entry(registry, bad.entry_id)
+    registry.async_update_device(device.id, via_device_id=None)
+    assert await hass.config_entries.async_reload(bad.entry_id)
+    await hass.async_block_till_done()
+    assert _linked_group(hass, bad) == group.entry_id
+
+    # Raum verlässt die Gruppe
+    hass.config_entries.async_update_entry(
+        group, options={**group.options, CONF_MEMBERS: [kueche.entry_id]}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _linked_group(hass, bad) is None
+    assert _linked_group(hass, kueche) == group.entry_id
+
+    assert await hass.config_entries.async_remove(group.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _linked_group(hass, kueche) is None
 
 
 async def test_group_skips_unknown_members(hass: HomeAssistant) -> None:
@@ -1338,7 +1471,11 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["errors"] == {CONF_COND_HEATING: "heating_missing"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_COND_HEATING: False}
+        result["flow_id"], {CONF_COND_HEATING: False, **_quiet("22:00:00", "22:00:00")}
+    )
+    assert result["errors"] == {CONF_QUIET_END: "quiet_empty"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_COND_HEATING: False, **_quiet("22:30:00", "06:00:00")}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -1347,6 +1484,7 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
     assert room.options[CONF_COND_HEATING] is False
     assert room.options[CONF_OPEN_MINUTES] == DEFAULT_ROOM[CONF_OPEN_MINUTES]
     assert list(room.runtime_data.windows) == [WINDOW, DOOR]
+    assert room.runtime_data.quiet == (time(22, 30), time(6))
 
 
 async def test_options_flow_settings(hass: HomeAssistant) -> None:
@@ -1518,6 +1656,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
         "outdoor_missing",
         "heating_missing",
         "rain_missing",
+        "quiet_empty",
     }
     files = sorted((Path(config_flow.__file__).parent / "translations").glob("*.json"))
     assert files
@@ -1556,6 +1695,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "reason_first",
             "reason_repeat",
             "reason_waited",
+            "reason_quiet",
             "reason_rain",
             "cond_none",
             "cond_colder",

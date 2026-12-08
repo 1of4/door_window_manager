@@ -3,7 +3,7 @@
 Custom Integration für Home Assistant: erinnert an offene und gekippte Fenster und Türen. Jeder
 Raum wird als eigener Eintrag eingerichtet. Ist ein Fenster länger offen oder gekippt als
 erlaubt, kommt eine Erinnerung, auf Wunsch nur unter Bedingungen (z. B. draußen kälter als
-drinnen). Bei Regen erinnert die Integration sofort.
+drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. nachts) schweigt sie.
 
 ## Funktionen
 
@@ -24,6 +24,10 @@ drinnen). Bei Regen erinnert die Integration sofort.
 - **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist (oder wird es bei
   Regen geöffnet), kommt sofort eine Erinnerung, unabhängig von Timer und Bedingungen. Jeder
   neue Regen erinnert wieder.
+- **Ruhezeit** (pro Raum, z. B. 22:00–06:00, auch über Mitternacht): In ihr kommt gar keine
+  Erinnerung, auch nicht bei Regen. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster
+  dann noch offen ist und die Bedingungen erfüllt sind; regnet es dann noch, auch die
+  Regen-Erinnerung. Timer und Wiederholungen laufen in der Ruhezeit weiter.
 - **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
   zu ist. Die Texte sind übersetzt (Deutsch, Englisch) und nennen Fenster, Dauer und Temperaturen:
@@ -101,6 +105,9 @@ sich später über *Konfigurieren* ändern (der Name einer Gruppe ebenso wenig).
 | Grenzwert außen | °C | 12,0 |
 | Heizung läuft | Heizung des Raums heizt gerade | aus |
 | Bei Regen sofort erinnern | siehe *Funktionen* | aus |
+| Ruhezeit | keine Erinnerungen in der folgenden Zeit, siehe *Funktionen* | aus |
+| Ruhezeit von | Uhrzeit | 22:00 |
+| Ruhezeit bis | Uhrzeit; vor dem Beginn = über Mitternacht | 06:00 |
 
 ## Gruppen
 
@@ -119,13 +126,15 @@ Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
   bleibt erhalten: Eine schon verschickte Erinnerung kommt nicht noch einmal, neue Zeiten gelten
   ab dem Öffnen bzw. ab der letzten Erinnerung.
 - Die Erinnerungen selbst verschickt weiter jeder Raum (Titel = Name des Raums).
+- Auf der Geräteseite eines Raums steht „Verbunden über *Gruppe*“, die Geräteseite der Gruppe
+  listet ihre Räume. So sieht man direkt, welche Räume ihre Einstellungen von einer Gruppe haben.
 
 ## Entitäten pro Raum
 
 | Entität | Beschreibung |
 |---|---|
 | `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). Attribut `monitoring`: ob der Raum gerade erinnert (eigene Überwachung und die seiner Gruppe an). |
-| `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. Attribut `open_windows`: je offenem Fenster `state` (`open`/`tilted`), `since` (offen seit), `due` (nächste Erinnerung; in der Vergangenheit = wartet auf die Bedingungen, leer = keine Wiederholung) und `reminders` (Zahl der Erinnerungen per Timer). |
+| `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. Attribut `open_windows`: je offenem Fenster `state` (`open`/`tilted`), `since` (offen seit), `due` (nächste Erinnerung; in der Vergangenheit = wartet auf die Bedingungen, leer = keine Wiederholung; fällt sie in die Ruhezeit, deren Ende), `quiet` (`true`, wenn `due` wegen der Ruhezeit verschoben ist) und `reminders` (Zahl der Erinnerungen per Timer). |
 | `switch.<raum>_uberwachung` | Erinnerungen für den Raum ein/aus (bleibt nach einem Neustart erhalten) |
 
 ## Entitäten pro Gruppe
@@ -180,6 +189,7 @@ im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt ku
 | Erste Erinnerung | länger als 15 min gekippt; außen kälter als innen (-1,0 °C ≤ 19,7 °C − 1,0 °C) |
 | Wiederholung | 2. Erinnerung, Wiederholung alle 10 min; außen kälter als innen (…) |
 | Auf Bedingungen gewartet | länger als 10 min offen; fällig seit 13:05, Bedingungen erst jetzt erfüllt; … |
+| Nach der Ruhezeit | länger als 15 min gekippt; fällig seit 23:10, Ruhezeit 22:00–06:00; … |
 | Sensor ohne Wert | …; außen kälter als innen: kein Wert, gilt als erfüllt |
 | Keine Bedingungen eingeschaltet | länger als 30 min gekippt; keine Bedingungen |
 | Regen | es regnet, unabhängig von Timer und Bedingungen |

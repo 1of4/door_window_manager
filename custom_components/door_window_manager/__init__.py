@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_WINDOWS, DOMAIN
 from .room import DATA_SNAPSHOTS, RoomManager, room_store
-from .room_group import GroupManager
+from .room_group import GroupManager, async_link_room_device
 from .settings import DATA_GROUP_ENABLED, is_group, is_settings
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
@@ -39,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigE
     await manager.async_load()
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_link_room_device(hass, entry.entry_id, manager.group_entry_id)
     await manager.async_start()
     entry.async_on_unload(manager.async_stop)
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
