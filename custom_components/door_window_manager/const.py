@@ -48,6 +48,8 @@ CONF_COND_RAIN: Final = "cond_rain"
 CONF_COND_QUIET: Final = "cond_quiet"
 CONF_QUIET_START: Final = "quiet_start"  # Uhrzeit „HH:MM:SS“
 CONF_QUIET_END: Final = "quiet_end"
+# Regen-Erinnerung auch in der Ruhezeit (Timer-Erinnerungen bleiben zurückgehalten)
+CONF_QUIET_RAIN: Final = "quiet_rain"
 
 ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING)
 TIMER_KEYS: Final = (CONF_OPEN_MINUTES, CONF_TILTED_MINUTES, CONF_REPEAT_MINUTES)
@@ -61,6 +63,7 @@ CONDITION_KEYS: Final = (
     CONF_COND_QUIET,
     CONF_QUIET_START,
     CONF_QUIET_END,
+    CONF_QUIET_RAIN,
 )
 
 # Gruppe: Räume (Eintrags-IDs); gibt ihnen Timer und Bedingungen vor
@@ -81,6 +84,7 @@ DEFAULT_ROOM: Final[dict[str, Any]] = {
     CONF_COND_QUIET: False,
     CONF_QUIET_START: "22:00:00",
     CONF_QUIET_END: "06:00:00",
+    CONF_QUIET_RAIN: False,
 }
 
 # Zustände eines Fenstersensors mit drei Zuständen (z. B. Template-Sensor)

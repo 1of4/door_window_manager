@@ -19,7 +19,11 @@ from homeassistant.const import (
 )
 from homeassistant.core import CoreState, HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -29,7 +33,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache,
 )
 
-from custom_components.door_window_manager import config_flow
+from custom_components.door_window_manager import config_flow, diagnostics
 from custom_components.door_window_manager.const import (
     CONF_COLDER_MARGIN,
     CONF_COND_BELOW,
@@ -46,6 +50,7 @@ from custom_components.door_window_manager.const import (
     CONF_OUTDOOR_THRESHOLD,
     CONF_PERSISTENT,
     CONF_QUIET_END,
+    CONF_QUIET_RAIN,
     CONF_QUIET_START,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
@@ -525,6 +530,33 @@ async def test_quiet_time_overnight(
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW].startswith(
         "reminder 2, repeated every 15 min; colder"
     )
+
+
+async def test_quiet_time_rain_override(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """„Regen auch in der Ruhezeit“: Regen erinnert sofort, der Timer wartet weiter."""
+    _states(hass)
+    _settings(hass)
+    room = _room(
+        hass, **{CONF_COND_RAIN: True, CONF_QUIET_RAIN: True}, **_quiet("22:00:00", "06:00:00")
+    )
+    await _start(hass, room)
+    events = async_capture_events(hass, EVENT_REMINDER)
+
+    await _set(hass, WINDOW, "tilted")
+    await _set(hass, RAIN, "on")  # 00:00, in der Ruhezeit
+    assert len(notify_calls) == 1
+    assert events[0].data["reason"] == REASON_RAIN
+    assert events[0].data["reason_text"] == (
+        "it is raining, regardless of timer, conditions and quiet time"
+    )
+
+    await _advance(hass, freezer, 31)  # Timer 00:30 fällt in die Ruhezeit
+    assert len(notify_calls) == 1
+    await _advance(hass, freezer, 329)  # 06:00: Timer kommt, Regen nicht noch einmal
+    assert len(notify_calls) == 2
+    assert events[1].data["reason"] == REASON_TIMER
 
 
 async def test_quiet_time_daytime(
@@ -1306,7 +1338,11 @@ async def test_broken_text_template(hass: HomeAssistant) -> None:
     room = _room(hass)
     await _start(hass, room)
     manager = room.runtime_data
-    manager._texts[f"component.{DOMAIN}.notification.title"] = "Raum {unbekannt}"
+    # Kopie: das Dict kommt aus dem Übersetzungs-Cache von HA und gälte sonst in späteren Tests
+    manager._texts = {
+        **manager._texts,
+        f"component.{DOMAIN}.notification.title": "Raum {unbekannt}",
+    }
     assert manager._text("title", room="Bad") == "Raum {unbekannt}"
     assert manager._text("gibt_es_nicht") == "gibt_es_nicht"
 
@@ -1645,6 +1681,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
         steps[(flow, "timer")] = config_flow.timer_schema(DEFAULT_ROOM)
         steps[(flow, "conditions")] = config_flow.conditions_schema(DEFAULT_ROOM)
     steps[("options", "member")] = config_flow.room_schema({}, with_name=False)
+    steps[("config", "reconfigure")] = config_flow.reconfigure_schema()
     member_errors = {
         "member_in_other_group",
         "member_room_temperature_missing",
@@ -1670,7 +1707,10 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             assert all(texts["data_description"].values()), f"{file.name}: {flow}.{step}"
         assert set(strings["config"]["step"]["user"]["menu_options"]) == {"room", "group", "settings"}
         assert "{group}" in strings["options"]["step"]["member"]["description"], file.name
-        assert set(strings["config"]["error"]) == errors | member_errors | {"name_empty"}, file.name
+        assert set(strings["config"]["error"]) == errors | member_errors | {
+            "name_empty",
+            "name_exists",
+        }, file.name
         assert set(strings["options"]["error"]) == errors | member_errors | {
             "group_needs_room_temperature",
             "group_needs_heating",
@@ -1679,7 +1719,15 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "already_configured",
             "settings_exists",
             "already_in_progress",
+            "reconfigure_successful",
+            "reconfigure_settings",
         }, file.name
+        assert "{name}" in strings["config"]["step"]["reconfigure"]["description"], file.name
+        issues = strings["issues"]
+        assert set(issues) == {"settings_entities_missing", "room_entities_missing"}, file.name
+        for key, texts in issues.items():
+            assert texts["title"] and "{entities}" in texts["description"], f"{file.name}: {key}"
+        assert "{room}" in issues["room_entities_missing"]["description"], file.name
         entity = strings["entity"]
         assert entity["binary_sensor"]["reminder"]["name"], file.name
         assert entity["sensor"]["next_reminder"]["name"], file.name
@@ -1697,6 +1745,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "reason_waited",
             "reason_quiet",
             "reason_rain",
+            "reason_rain_quiet",
             "cond_none",
             "cond_colder",
             "cond_colder_unknown",
@@ -1705,3 +1754,146 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "cond_heating",
             "cond_heating_unknown",
         }, file.name
+
+
+# ----------------------------------------------------------------------
+# Umbenennen, Reparaturhinweise, Diagnose
+# ----------------------------------------------------------------------
+
+
+async def _reconfigure(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+    return await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+
+
+async def test_reconfigure_rename(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Raum und Gruppe umbenennen: Gerät und Nachrichten tragen den neuen Namen, IDs bleiben."""
+    _states(hass)
+    settings = _settings(hass)
+    bad = _room(hass)
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    group = _group(hass, [kueche])
+    await _start(hass, bad)
+
+    result = await _reconfigure(hass, bad)
+    assert result["step_id"] == "reconfigure"
+    assert result["description_placeholders"] == {"name": "Bad"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_NAME: " "})
+    assert result["errors"] == {CONF_NAME: "name_empty"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Küche"}
+    )
+    assert result["errors"] == {CONF_NAME: "name_exists"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: " Gästebad "}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert bad.title == "Gästebad"
+    assert bad.data[CONF_NAME] == "Gästebad"
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), bad.entry_id)
+    assert device.name == "Gästebad"
+    assert hass.states.get(REMINDER) is not None  # Entitäts-ID bleibt
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert notify_calls[-1].data["title"] == "Gästebad"
+
+    result = await _reconfigure(hass, group)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Erdgeschoss"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert group.title == "Erdgeschoss"
+    assert kueche.runtime_data.group_entry_id == group.entry_id
+
+    result = await _reconfigure(hass, settings)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_settings"
+
+
+async def test_repair_issues_missing_entities(hass: HomeAssistant) -> None:
+    """Fehlende Entitäten: Hinweis je Raum und für die Einstellungen, verschwindet von selbst."""
+    _states(hass)
+    hass.states.async_set(PHONE, "unknown")
+    settings = _settings(hass, **{CONF_NOTIFY_ENTITIES: [PHONE, "notify.weg"]})
+    room = _room(hass, **{CONF_WINDOWS: [WINDOW, "sensor.weg"], CONF_HEATING: "climate.weg"})
+    await _start(hass, room)
+    issues = ir.async_get(hass)
+    room_issue_id = f"room_entities_missing_{room.entry_id}"
+
+    issue = issues.async_get_issue(DOMAIN, room_issue_id)
+    assert issue.translation_key == "room_entities_missing"
+    assert issue.translation_placeholders == {"room": "Bad", "entities": "sensor.weg, climate.weg"}
+    issue = issues.async_get_issue(DOMAIN, "settings_entities_missing")
+    assert issue.translation_placeholders == {"entities": "notify.weg"}
+
+    # Fenster taucht auf, Heizung steht nur im Register (z. B. Integration nicht geladen)
+    await _set(hass, "sensor.weg", "closed")
+    issue = issues.async_get_issue(DOMAIN, room_issue_id)
+    assert issue.translation_placeholders["entities"] == "climate.weg"
+    er.async_get(hass).async_get_or_create("climate", "test", "weg", suggested_object_id="weg")
+    await _set(hass, WINDOW, "open")
+    assert issues.async_get_issue(DOMAIN, room_issue_id) is None
+
+    hass.config_entries.async_update_entry(
+        settings, options={**settings.options, CONF_NOTIFY_ENTITIES: [PHONE]}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert issues.async_get_issue(DOMAIN, "settings_entities_missing") is None
+
+    hass.config_entries.async_update_entry(
+        settings, options={**settings.options, CONF_RAIN_SENSOR: "binary_sensor.weg"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert issues.async_get_issue(DOMAIN, "settings_entities_missing") is not None
+    assert await hass.config_entries.async_unload(settings.entry_id)
+    assert issues.async_get_issue(DOMAIN, "settings_entities_missing") is None
+
+
+async def test_diagnostics(hass: HomeAssistant) -> None:
+    """Diagnose von Einstellungen, Raum und Gruppe; alles als JSON speicherbar."""
+    _states(hass)
+    settings = _settings(hass)
+    bad = _room(hass)
+    group = _group(hass, [bad, "geloescht"], **_quiet("22:00:00", "06:00:00"))
+    await _start(hass, bad)
+    await _set(hass, WINDOW, "tilted")  # START ist 00:00 Ortszeit: in der Ruhezeit
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, settings)
+    json.dumps(result)
+    assert result["entry"]["state"] == "loaded"
+    assert result["entity_states"][OUTDOOR] == "5"
+    assert result["missing_entities"] == [PHONE]
+    assert "runtime" not in result
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, bad)
+    json.dumps(result)
+    runtime = result["runtime"]
+    assert runtime["group"] == group.entry_id
+    assert runtime["effective_settings"]["quiet"] == ["22:00", "06:00"]
+    assert runtime["effective_settings"]["quiet_rain"] is False
+    assert runtime["entity_states"][WINDOW] == "tilted"
+    assert runtime["missing_entities"] == []
+    assert runtime["conditions_met"] is True
+    window = runtime["windows"][WINDOW]
+    assert window["level"] == "tilted"
+    assert dt_util.parse_datetime(window["due"]) == START + timedelta(minutes=30)
+    assert dt_util.parse_datetime(runtime["next_reminder"]) == START + timedelta(hours=6)
+    assert runtime["quiet_until"] == runtime["next_reminder"]
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, group)
+    json.dumps(result)
+    assert result["entry"]["options"][CONF_MEMBERS] == [bad.entry_id, "geloescht"]
+    assert result["runtime"]["members"] == {
+        bad.entry_id: {"title": "Bad", "state": "loaded"},
+        "geloescht": None,
+    }
+    assert result["runtime"]["enabled"] is True
+    assert dt_util.parse_datetime(result["runtime"]["next_reminder"]) == START + timedelta(hours=6)

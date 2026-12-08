@@ -32,6 +32,7 @@ from .const import (
     CONF_OUTDOOR_THRESHOLD,
     CONF_PERSISTENT,
     CONF_QUIET_END,
+    CONF_QUIET_RAIN,
     CONF_QUIET_START,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
@@ -188,6 +189,11 @@ def member_errors(shared: Mapping[str, Any], values: Mapping[str, Any]) -> dict[
     return errors
 
 
+def reconfigure_schema() -> vol.Schema:
+    """Seite „Neu konfigurieren“: neuer Name eines Raums oder einer Gruppe."""
+    return vol.Schema({vol.Required(CONF_NAME): selector.TextSelector()})
+
+
 def timer_schema(values: Mapping[str, Any]) -> vol.Schema:
     """Seite „Timer“: Minuten bis zur Erinnerung und bis zur Wiederholung."""
     return vol.Schema(
@@ -213,6 +219,7 @@ def conditions_schema(values: Mapping[str, Any]) -> vol.Schema:
             vol.Required(CONF_COND_QUIET, default=values[CONF_COND_QUIET]): SWITCH_SELECTOR,
             vol.Required(CONF_QUIET_START, default=values[CONF_QUIET_START]): TIME_SELECTOR,
             vol.Required(CONF_QUIET_END, default=values[CONF_QUIET_END]): TIME_SELECTOR,
+            vol.Required(CONF_QUIET_RAIN, default=values[CONF_QUIET_RAIN]): SWITCH_SELECTOR,
         }
     )
 
@@ -374,6 +381,40 @@ class DoorWindowManagerConfigFlow(_RoomSteps, ConfigFlow, domain=DOMAIN):
                 return await self.async_step_timer()
         return self.async_show_form(
             step_id="room", data_schema=room_schema(user_input or {}, with_name=True), errors=errors
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Raum oder Gruppe umbenennen (alles andere über *Konfigurieren*).
+
+        Eintrags-ID, Gerät und Entitäts-IDs bleiben, Geräte- und Entitätsnamen folgen dem Namen.
+        """
+        entry = self._get_reconfigure_entry()
+        if is_settings(entry):
+            return self.async_abort(reason="reconfigure_settings")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = (user_input.get(CONF_NAME) or "").strip()
+            if not name:
+                errors[CONF_NAME] = "name_empty"
+            elif any(
+                other.data.get(CONF_NAME) == name
+                for other in self._async_current_entries(include_ignore=False)
+                if other.entry_id != entry.entry_id
+            ):
+                errors[CONF_NAME] = "name_exists"
+            else:
+                return self.async_update_reload_and_abort(
+                    entry, title=name, data_updates={CONF_NAME: name}
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                reconfigure_schema(), user_input or {CONF_NAME: entry.title}
+            ),
+            errors=errors,
+            description_placeholders={"name": entry.title},
         )
 
     def _async_finish(self) -> ConfigFlowResult:

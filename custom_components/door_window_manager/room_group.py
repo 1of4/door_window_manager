@@ -168,6 +168,21 @@ class GroupManager:
             default=None,
         )
 
+    def diagnostics(self) -> dict[str, Any]:
+        """Laufzeitstand für den Diagnose-Download."""
+        members = {}
+        for entry_id in self.members:
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            members[entry_id] = (
+                {"title": entry.title, "state": entry.state.value} if entry else None
+            )
+        return {
+            "enabled": self.enabled,
+            "members": members,
+            "reminder_windows": self.reminder_windows,
+            "next_reminder": self.next_reminder.isoformat() if self.next_reminder else None,
+        }
+
     @callback
     def _notify(self) -> None:
         for update_callback in list(self._listeners):

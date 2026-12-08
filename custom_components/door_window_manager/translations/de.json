@@ -70,7 +70,7 @@
       },
       "conditions": {
         "title": "Bedingungen",
-        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird gar nicht erinnert, auch nicht bei Regen; was in ihr fällig wird, kommt an ihrem Ende.",
+        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
         "data": {
           "cond_colder": "Außen kälter als innen",
           "colder_margin": "Mindestens kälter um",
@@ -80,7 +80,8 @@
           "cond_rain": "Bei Regen sofort erinnern",
           "cond_quiet": "Ruhezeit",
           "quiet_start": "Ruhezeit von",
-          "quiet_end": "Ruhezeit bis"
+          "quiet_end": "Ruhezeit bis",
+          "quiet_rain": "Regen auch in der Ruhezeit"
         },
         "data_description": {
           "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
@@ -88,10 +89,21 @@
           "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
           "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
           "cond_heating": "Die Heizung des Raums heizt gerade.",
-          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (nicht in der Ruhezeit).",
-          "cond_quiet": "In dieser Zeit keine Erinnerungen, auch nicht bei Regen. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+          "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
           "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
-          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht)."
+          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
+          "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+        }
+      },
+      "reconfigure": {
+        "title": "Umbenennen",
+        "description": "Neuer Name für „{name}“. Gerät, Entitäts-IDs und Einstellungen bleiben; Gerät, Entitäten und Benachrichtigungen tragen danach den neuen Namen. Alles andere änderst du über *Konfigurieren*.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "Name des Raums bzw. der Gruppe, zugleich Titel der Benachrichtigungen."
         }
       }
     },
@@ -105,12 +117,15 @@
       "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
       "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
       "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
-      "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich."
+      "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich.",
+      "name_exists": "Ein Raum oder eine Gruppe mit diesem Namen existiert bereits."
     },
     "abort": {
       "already_configured": "Ein Raum oder eine Gruppe mit diesem Namen existiert bereits.",
       "settings_exists": "Die Einstellungen gibt es schon. Sie lassen sich über „Konfigurieren“ ändern.",
-      "already_in_progress": "Die Einstellungen werden gerade schon angelegt."
+      "already_in_progress": "Die Einstellungen werden gerade schon angelegt.",
+      "reconfigure_successful": "Der neue Name ist gespeichert.",
+      "reconfigure_settings": "Die Einstellungen haben keinen Namen. Ändern über *Konfigurieren*."
     }
   },
   "options": {
@@ -185,7 +200,7 @@
       },
       "conditions": {
         "title": "Bedingungen",
-        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird gar nicht erinnert, auch nicht bei Regen; was in ihr fällig wird, kommt an ihrem Ende.",
+        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
         "data": {
           "cond_colder": "Außen kälter als innen",
           "colder_margin": "Mindestens kälter um",
@@ -195,7 +210,8 @@
           "cond_rain": "Bei Regen sofort erinnern",
           "cond_quiet": "Ruhezeit",
           "quiet_start": "Ruhezeit von",
-          "quiet_end": "Ruhezeit bis"
+          "quiet_end": "Ruhezeit bis",
+          "quiet_rain": "Regen auch in der Ruhezeit"
         },
         "data_description": {
           "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
@@ -203,10 +219,11 @@
           "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
           "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
           "cond_heating": "Die Heizung des Raums heizt gerade.",
-          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (nicht in der Ruhezeit).",
-          "cond_quiet": "In dieser Zeit keine Erinnerungen, auch nicht bei Regen. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+          "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
           "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
-          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht)."
+          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
+          "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
         }
       }
     },
@@ -269,6 +286,17 @@
     "cond_below_unknown": "außen unter {threshold}: kein Wert, gilt als erfüllt",
     "cond_heating": "Heizung läuft",
     "cond_heating_unknown": "Heizung: kein Wert, gilt als erfüllt",
-    "reason_quiet": "fällig seit {time}, Ruhezeit {start}–{end}"
+    "reason_quiet": "fällig seit {time}, Ruhezeit {start}–{end}",
+    "reason_rain_quiet": "es regnet, unabhängig von Timer, Bedingungen und Ruhezeit"
+  },
+  "issues": {
+    "settings_entities_missing": {
+      "title": "DoorWindowManager: Entitäten der Einstellungen fehlen",
+      "description": "Diese Entitäten aus den Einstellungen gibt es nicht mehr: {entities}.\n\nOhne Außentemperatur oder Regensensor gelten die betroffenen Bedingungen als erfüllt bzw. es gibt keine Regen-Erinnerung; an fehlende Benachrichtigungsziele geht keine Nachricht. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → Einstellungen → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
+    },
+    "room_entities_missing": {
+      "title": "DoorWindowManager: Entitäten im Raum {room} fehlen",
+      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
+    }
   }
 }

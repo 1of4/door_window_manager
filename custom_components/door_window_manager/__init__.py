@@ -5,12 +5,20 @@ from __future__ import annotations
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.helpers.start import async_at_started
 
 from .const import CONF_WINDOWS, DOMAIN
 from .room import DATA_SNAPSHOTS, RoomManager, room_store
 from .room_group import GroupManager, async_link_room_device
-from .settings import DATA_GROUP_ENABLED, is_group, is_settings
+from .settings import (
+    DATA_GROUP_ENABLED,
+    SETTINGS_ISSUE,
+    async_check_settings_entities,
+    async_update_missing_issue,
+    is_group,
+    is_settings,
+)
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
@@ -24,6 +32,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigE
     """Einstellungen, einen Raum oder eine Gruppe einrichten."""
     if is_settings(entry):
         entry.runtime_data = None
+
+        @callback
+        def _async_started(_: HomeAssistant) -> None:
+            async_check_settings_entities(hass, entry)
+
+        # Erst prüfen, wenn HA läuft (vorher fehlen noch Zustände), danach bei jeder Änderung
+        entry.async_on_unload(async_at_started(hass, _async_started))
+        entry.async_on_unload(entry.add_update_listener(_async_settings_updated))
         return True
 
     if is_group(entry):
@@ -49,6 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigE
 async def async_unload_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> bool:
     """Einstellungen, einen Raum oder eine Gruppe entladen."""
     if is_settings(entry):
+        async_update_missing_issue(hass, SETTINGS_ISSUE, SETTINGS_ISSUE, [])
         return True
     if isinstance(entry.runtime_data, RoomManager):
         # Sofort schreiben: danach steht kein verzögertes Speichern mehr aus
@@ -70,6 +87,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: DoorWindowManagerConfig
     await room_store(hass, entry.entry_id).async_remove()
     for window in entry.options.get(CONF_WINDOWS, []):
         persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_{window}")
+
+
+async def _async_settings_updated(
+    hass: HomeAssistant, entry: DoorWindowManagerConfigEntry
+) -> None:
+    """Einstellungen geändert: fehlende Entitäten neu prüfen (die Räume laden selbst neu)."""
+    if hass.state is CoreState.running:
+        async_check_settings_entities(hass, entry)
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> None:

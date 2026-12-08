@@ -24,10 +24,11 @@ drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. na
 - **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist (oder wird es bei
   Regen geöffnet), kommt sofort eine Erinnerung, unabhängig von Timer und Bedingungen. Jeder
   neue Regen erinnert wieder.
-- **Ruhezeit** (pro Raum, z. B. 22:00–06:00, auch über Mitternacht): In ihr kommt gar keine
-  Erinnerung, auch nicht bei Regen. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster
-  dann noch offen ist und die Bedingungen erfüllt sind; regnet es dann noch, auch die
-  Regen-Erinnerung. Timer und Wiederholungen laufen in der Ruhezeit weiter.
+- **Ruhezeit** (pro Raum, z. B. 22:00–06:00, auch über Mitternacht): In ihr kommt keine
+  Erinnerung. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist
+  und die Bedingungen erfüllt sind; regnet es dann noch, auch die Regen-Erinnerung. Timer und
+  Wiederholungen laufen in der Ruhezeit weiter. Mit **„Regen auch in der Ruhezeit“** kommt die
+  Regen-Erinnerung trotzdem sofort; alle anderen warten weiter bis zum Ende der Ruhezeit.
 - **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
   zu ist. Die Texte sind übersetzt (Deutsch, Englisch) und nennen Fenster, Dauer und Temperaturen:
@@ -40,6 +41,9 @@ drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. na
   Erinnerungen sofort.
 - **Gruppen:** mehrere Räume mit gemeinsamen Timern und Bedingungen (z. B. ein Stockwerk), mit
   eigenem Schalter „Überwachung“ und zusammengefassten Entitäten.
+- **Reparaturhinweis**, wenn eine eingetragene Entität (Fenster, Raumtemperatur, Heizung,
+  Außentemperatur, Regensensor, Benachrichtigungsziel) nicht mehr existiert, und
+  **Diagnose-Download** für die Fehlersuche (siehe *Fehlersuche*).
 
 ## Unterstützte Sensoren
 
@@ -66,8 +70,10 @@ Voraussetzung: Home Assistant 2025.1 oder neuer.
 
 *Integration hinzufügen → DoorWindowManager* fragt, ob ein **Raum**, eine **Gruppe** oder die
 **Einstellungen** eingerichtet werden. Am besten zuerst die Einstellungen anlegen: Bedingungen, die Außentemperatur
-oder Regen brauchen, lassen sich sonst nicht einschalten. Alles außer dem Namen eines Raums lässt
-sich später über *Konfigurieren* ändern (der Name einer Gruppe ebenso wenig).
+oder Regen brauchen, lassen sich sonst nicht einschalten. Alles außer dem Namen lässt sich später
+über *Konfigurieren* ändern. Umbenennen geht über *⋮ → Neu konfigurieren* am Raum bzw. an der
+Gruppe: Eintrags-ID, Gerät und Entitäts-IDs bleiben, Gerät, Entitäten und Benachrichtigungen
+tragen danach den neuen Namen.
 
 **Einstellungen** (gelten für alle Räume, nur ein Eintrag; ändern sie sich, laden die Räume neu)
 
@@ -108,6 +114,7 @@ sich später über *Konfigurieren* ändern (der Name einer Gruppe ebenso wenig).
 | Ruhezeit | keine Erinnerungen in der folgenden Zeit, siehe *Funktionen* | aus |
 | Ruhezeit von | Uhrzeit | 22:00 |
 | Ruhezeit bis | Uhrzeit; vor dem Beginn = über Mitternacht | 06:00 |
+| Regen auch in der Ruhezeit | Regen-Erinnerung auch in der Ruhezeit (braucht „Bei Regen sofort erinnern“) | aus |
 
 ## Gruppen
 
@@ -193,6 +200,7 @@ im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt ku
 | Sensor ohne Wert | …; außen kälter als innen: kein Wert, gilt als erfüllt |
 | Keine Bedingungen eingeschaltet | länger als 30 min gekippt; keine Bedingungen |
 | Regen | es regnet, unabhängig von Timer und Bedingungen |
+| Regen in der Ruhezeit | es regnet, unabhängig von Timer, Bedingungen und Ruhezeit |
 
 Im Log steht jede Erinnerung auf INFO mit Nachricht und Grund. Damit sie erscheint:
 
@@ -230,6 +238,27 @@ logger:
 - Die Nachricht nennt den Anzeigenamen der Fenster-Entität. Heißt diese z. B.
   „Fenster Bad gekippt“, lautet die Nachricht „Fenster Bad gekippt ist seit 30 min gekippt“.
   Abhilfe: den Anzeigenamen der Entität ändern (die Entitäts-ID bleibt).
+
+## Fehlersuche
+
+| Beobachtung | Ursache / Abhilfe |
+|---|---|
+| Keine Erinnerung, obwohl die Zeit um ist | Im Tab bzw. Attribut `open_windows` nachsehen: `due` in der Vergangenheit = wartet auf die Bedingungen (welche, steht in der Diagnose unter `conditions`); `quiet: true` = Ruhezeit. Außerdem prüfen, ob die Überwachung des Raums **und** seiner Gruppe an ist (Attribut `monitoring`). |
+| Keine Nachricht auf dem Handy, aber `binary_sensor.<raum>_erinnerung` ist an | Benachrichtigungsziele in den Einstellungen prüfen. Schlägt das Senden fehl, steht eine Warnung „Nachricht an … nicht gesendet“ im Log. |
+| Reparaturhinweis „Entitäten … fehlen“ | Eine eingetragene Entität gibt es nicht mehr (umbenannt oder gelöscht). Unter *Konfigurieren* ersetzen oder entfernen; der Hinweis verschwindet dann von selbst. |
+| Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus oder ist abgestürzt (siehe *Bekannte Einschränkungen*). |
+| Bedingung gilt immer als erfüllt | Der Sensor hat keinen Wert; der Grund der Erinnerung sagt dann „kein Wert, gilt als erfüllt“. |
+| Raum stimmt nicht mit der Gruppe überein | Timer und Bedingungen kommen von der Gruppe; die Geräteseite des Raums zeigt „Verbunden über *Gruppe*“. |
+
+Für mehr Einzelheiten:
+
+- **Diagnose herunterladen** (*Einstellungen → Geräte & Dienste → DoorWindowManager → ⋮ →
+  Diagnose herunterladen*): Einstellungen, gültige Werte (auch die von der Gruppe), Zustände der
+  beteiligten Entitäten, Bedingungen mit Werten und der Stand jedes Fensters (offen seit, fällig,
+  Erinnerungen, Grund). Enthält nur Entitäts-IDs und Zustände, keine Zugangsdaten.
+- **Log auf INFO** (siehe *Grund einer Erinnerung*): jede Erinnerung mit Grund, Fenster ohne Wert,
+  Übernahme nach Neustart. Mit `debug` zusätzlich jedes Öffnen mit seinem Termin und jedes
+  Neuladen wegen geänderter Einstellungen oder Gruppe.
 
 ## Entfernen
 

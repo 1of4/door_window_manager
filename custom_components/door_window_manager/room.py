@@ -58,6 +58,7 @@ from .const import (
     CONF_OUTDOOR_THRESHOLD,
     CONF_PERSISTENT,
     CONF_QUIET_END,
+    CONF_QUIET_RAIN,
     CONF_QUIET_START,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
@@ -78,6 +79,8 @@ from .const import (
     WINDOW_TILTED,
 )
 from .settings import (
+    ROOM_ISSUE,
+    async_update_missing_issue,
     find_group,
     group_enabled,
     group_options,
@@ -85,6 +88,7 @@ from .settings import (
     is_group,
     is_raining,
     is_settings,
+    missing_entities,
     read_temperature,
     settings_options,
 )
@@ -243,6 +247,7 @@ class RoomManager:
             end = dt_util.parse_time(str(opts[CONF_QUIET_END]))
             if start is not None and end is not None and start != end:
                 self.quiet = (start, end)
+        self.quiet_rain = bool(opts[CONF_QUIET_RAIN])  # Regen erinnert auch in der Ruhezeit
 
         # Stand der Einstellungen beim Laden; ändern sie sich, lädt der Raum neu.
         self.settings = settings_options(hass)
@@ -259,6 +264,8 @@ class RoomManager:
         self._store = room_store(hass, entry.entry_id)
         self._snapshot: RoomSnapshot | None = None  # noch nicht übernommener Stand
         self._saved: dict[str, Any] | None = None  # zuletzt gespeicherte Fenster
+        self._missing: list[str] | None = None  # fehlende Entitäten laut Reparaturhinweis
+        self.issue_id = f"{ROOM_ISSUE}_{entry.entry_id}"
 
     # ------------------------------------------------------------------
     # Lebenszyklus
@@ -347,6 +354,8 @@ class RoomManager:
         self._cancel_timer()
         while self._unsubs:
             self._unsubs.pop()()
+        # Neu geladen wird neu geprüft; gelöscht oder deaktiviert gilt der Hinweis nicht mehr
+        async_update_missing_issue(self.hass, self.issue_id, ROOM_ISSUE, [])
         self.hass.data.setdefault(DATA_SNAPSHOTS, {})[self.entry.entry_id] = RoomSnapshot(
             dt_util.utcnow(),
             {entity_id: replace(w) for entity_id, w in self.windows.items() if w.is_open},
@@ -653,11 +662,13 @@ class RoomManager:
         if self.hass.state is not CoreState.running:
             self._notify()
             return
+        self._async_check_entities()
         now = dt_util.now()
         active = self.active
-        # Ruhezeit: nichts verschicken, auch nicht bei Regen; ihr Ende holt es nach
+        # Ruhezeit: nichts verschicken (Regen nur mit quiet_rain); ihr Ende holt es nach
         quiet_until = self.quiet_until(now)
         remind = active and quiet_until is None
+        remind_rain = remind or (active and self.quiet_rain)
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
         checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
         for watch in self.windows.values():
@@ -665,9 +676,10 @@ class RoomManager:
                 continue
             if not raining:
                 watch.rain_reminded = False  # nächster Regen erinnert wieder
-            elif remind and not watch.rain_reminded:
+            elif remind_rain and not watch.rain_reminded:
                 watch.rain_reminded = True
-                self._remind(watch, REASON_RAIN, now, self._text("reason_rain"))
+                why = self._text("reason_rain" if remind else "reason_rain_quiet")
+                self._remind(watch, REASON_RAIN, now, why)
             if not active or watch.due is None or watch.due > now:
                 continue
             if quiet_until is not None:
@@ -697,6 +709,72 @@ class RoomManager:
             )
         self._async_save_changes()
         self._notify()
+
+    @callback
+    def _async_check_entities(self) -> None:
+        """Reparaturhinweis, wenn Fenster, Raumtemperatur oder Heizung nicht mehr existieren."""
+        missing = missing_entities(
+            self.hass, [*self.windows, self.room_temperature, self.heating]
+        )
+        if missing != self._missing:
+            self._missing = missing
+            async_update_missing_issue(
+                self.hass, self.issue_id, ROOM_ISSUE, missing, {"room": self.name}
+            )
+
+    def diagnostics(self) -> dict[str, Any]:
+        """Laufzeitstand für den Diagnose-Download."""
+        met, conditions = self.check_conditions()
+        hass = self.hass
+        entities = [
+            *self.windows,
+            self.room_temperature,
+            self.heating,
+            self.outdoor_temperature,
+            self.rain_sensor,
+        ]
+        return {
+            "group": self.group_entry_id,
+            "enabled": self.enabled,
+            "active": self.active,
+            "effective_settings": {
+                "open_minutes": _minutes(self.durations[WindowLevel.OPEN]),
+                "tilted_minutes": _minutes(self.durations[WindowLevel.TILTED]),
+                "repeat_minutes": _minutes(self.repeat),
+                "cond_colder": self.cond_colder,
+                "colder_margin": self.colder_margin,
+                "cond_below": self.cond_below,
+                "outdoor_threshold": self.outdoor_threshold,
+                "cond_heating": self.cond_heating,
+                "cond_rain": self.cond_rain,
+                "quiet": [t.strftime("%H:%M") for t in self.quiet] if self.quiet else None,
+                "quiet_rain": self.quiet_rain,
+            },
+            "entity_states": {
+                entity_id: state.state if (state := hass.states.get(entity_id)) else None
+                for entity_id in entities
+                if entity_id
+            },
+            "missing_entities": self._missing,
+            "conditions_met": met,
+            "conditions": conditions,
+            "quiet_until": _iso(self.quiet_until(dt_util.now())),
+            "next_reminder": _iso(self.next_reminder),
+            "windows": {
+                w.entity_id: {
+                    "level": w.level.name.lower(),
+                    "since": _iso(w.since),
+                    "due": _iso(w.due),
+                    "reminders": w.reminders,
+                    "reminded_at": _iso(w.reminded_at),
+                    "rain_reminded": w.rain_reminded,
+                    "quiet_held": w.quiet_held,
+                    "lost": w.lost,
+                    "reason": w.reason,
+                }
+                for w in self.windows.values()
+            },
+        }
 
     def _timer_reason(
         self, watch: WindowWatch, due: datetime, now: datetime, conditions: list[str]

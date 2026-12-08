@@ -6,12 +6,16 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_ENTRY_TYPE,
     CONF_MEMBERS,
+    CONF_NOTIFY_ENTITIES,
+    CONF_OUTDOOR_TEMPERATURE,
+    CONF_RAIN_SENSOR,
     DEFAULT_ROOM,
     DEFAULT_SETTINGS,
     DOMAIN,
@@ -20,6 +24,10 @@ from .const import (
     ENTRY_TYPE_SETTINGS,
     GROUP_KEYS,
 )
+
+# Reparaturhinweise „Entitäten fehlen“: einer für die Einstellungen, je Raum einer
+SETTINGS_ISSUE = "settings_entities_missing"
+ROOM_ISSUE = "room_entities_missing"
 
 # Thermostat ohne hvac_action: diese Betriebsarten gelten als „heizt“
 HEATING_HVAC_MODES = ("heat", "heat_cool", "auto")
@@ -133,3 +141,61 @@ def is_raining(hass: HomeAssistant, entity_id: str | None) -> bool:
     if not entity_id or (state := hass.states.get(entity_id)) is None:
         return False
     return state.state == STATE_ON
+
+
+# ----------------------------------------------------------------------
+# Fehlende Entitäten (Reparaturhinweise)
+# ----------------------------------------------------------------------
+
+
+def missing_entities(hass: HomeAssistant, entity_ids: list[str | None]) -> list[str]:
+    """Eingetragene Entitäten, die es nicht gibt: kein Zustand und nicht im Entitätsregister.
+
+    Eine Entität ohne Wert (z. B. Integration nicht geladen) fehlt nicht, sie steht im Register.
+    Erst prüfen, wenn HA gestartet ist, vorher fehlen noch viele Zustände.
+    """
+    registry = er.async_get(hass)
+    return [
+        entity_id
+        for entity_id in entity_ids
+        if entity_id
+        and hass.states.get(entity_id) is None
+        and registry.async_get(entity_id) is None
+    ]
+
+
+@callback
+def async_update_missing_issue(
+    hass: HomeAssistant,
+    issue_id: str,
+    translation_key: str,
+    missing: list[str],
+    placeholders: dict[str, str] | None = None,
+) -> None:
+    """Reparaturhinweis „Entitäten fehlen“ anlegen bzw. aktualisieren, ohne fehlende entfernen."""
+    if not missing:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=translation_key,
+        translation_placeholders={**(placeholders or {}), "entities": ", ".join(missing)},
+    )
+
+
+@callback
+def async_check_settings_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Außentemperatur, Regensensor und Benachrichtigungsziele der Einstellungen prüfen."""
+    options = entry.options
+    entities = [
+        options.get(CONF_OUTDOOR_TEMPERATURE),
+        options.get(CONF_RAIN_SENSOR),
+        *options.get(CONF_NOTIFY_ENTITIES, []),
+    ]
+    async_update_missing_issue(
+        hass, SETTINGS_ISSUE, SETTINGS_ISSUE, missing_entities(hass, entities)
+    )
