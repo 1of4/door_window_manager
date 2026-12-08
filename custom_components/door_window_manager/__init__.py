@@ -9,19 +9,30 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_WINDOWS, DOMAIN
 from .room import DATA_SNAPSHOTS, RoomManager, room_store
-from .settings import is_settings
+from .room_group import GroupManager
+from .settings import DATA_GROUP_ENABLED, is_group, is_settings
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
-# Räume: RoomManager. Der Eintrag „Einstellungen“ hat keine Laufzeitdaten; die Räume
-# lesen ihn beim Laden und laden selbst neu, wenn er sich ändert.
-type DoorWindowManagerConfigEntry = ConfigEntry[RoomManager | None]
+# Räume: RoomManager, Gruppen: GroupManager. Der Eintrag „Einstellungen“ hat keine
+# Laufzeitdaten; Räume lesen ihn und ihre Gruppe beim Laden und laden selbst neu, wenn
+# sich etwas davon ändert.
+type DoorWindowManagerConfigEntry = ConfigEntry[RoomManager | GroupManager | None]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> bool:
-    """Einstellungen oder einen Raum einrichten."""
+    """Einstellungen, einen Raum oder eine Gruppe einrichten."""
     if is_settings(entry):
         entry.runtime_data = None
+        return True
+
+    if is_group(entry):
+        group = GroupManager(hass, entry)
+        entry.runtime_data = group
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        group.async_start()
+        entry.async_on_unload(group.async_stop)
+        entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
         return True
 
     manager = RoomManager(hass, entry)
@@ -30,22 +41,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigE
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await manager.async_start()
     entry.async_on_unload(manager.async_stop)
-    entry.async_on_unload(entry.add_update_listener(_async_room_updated))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> bool:
-    """Einstellungen oder einen Raum entladen."""
+    """Einstellungen, einen Raum oder eine Gruppe entladen."""
     if is_settings(entry):
         return True
-    # Sofort schreiben: danach steht kein verzögertes Speichern mehr aus
-    await entry.runtime_data.async_save()
+    if isinstance(entry.runtime_data, RoomManager):
+        # Sofort schreiben: danach steht kein verzögertes Speichern mehr aus
+        await entry.runtime_data.async_save()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> None:
-    """Gelöschter Raum: gemerkten Stand, Datei und Benachrichtigungen in HA entfernen."""
+    """Gelöschter Raum: gemerkten Stand, Datei und Benachrichtigungen in HA entfernen.
+
+    Gelöschte Gruppe: Stand ihres Schalters vergessen.
+    """
     if is_settings(entry):
+        return
+    if is_group(entry):
+        hass.data.get(DATA_GROUP_ENABLED, {}).pop(entry.entry_id, None)
         return
     hass.data.get(DATA_SNAPSHOTS, {}).pop(entry.entry_id, None)
     await room_store(hass, entry.entry_id).async_remove()
@@ -53,5 +71,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: DoorWindowManagerConfig
         persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_{window}")
 
 
-async def _async_room_updated(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> None:
+async def _async_entry_updated(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)

@@ -1,4 +1,4 @@
-"""Schalter „Überwachung“ pro Raum."""
+"""Schalter „Überwachung“ pro Raum und Gruppe."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import DoorWindowManagerConfigEntry
-from .entity import RoomEntity
-from .room import RoomManager
+from .entity import Manager, RoomEntity
 
 # Schaltet nur einen Wert im Manager, nichts wird abgefragt.
 PARALLEL_UPDATES = 0
@@ -24,14 +23,14 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     manager = entry.runtime_data
-    assert manager is not None  # Plattformen gibt es nur für Räume
+    assert manager is not None  # Plattformen gibt es nur für Räume und Gruppen
     async_add_entities([MonitoringSwitch(manager)])
 
 
 class MonitoringSwitch(RoomEntity, SwitchEntity, RestoreEntity):
-    """Erinnerungen für diesen Raum ein/aus (bleibt über Neustarts erhalten)."""
+    """Erinnerungen für diesen Raum (alle Räume der Gruppe) ein/aus; bleibt über Neustarts erhalten."""
 
-    def __init__(self, manager: RoomManager) -> None:
+    def __init__(self, manager: Manager) -> None:
         super().__init__(manager, "monitoring")
 
     async def async_added_to_hass(self) -> None:

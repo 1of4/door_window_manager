@@ -33,7 +33,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_point_in_time,
     async_track_state_change_event,
@@ -68,13 +68,18 @@ from .const import (
     REASON_RAIN,
     REASON_TIMER,
     RESTART_MAX_DOWNTIME,
+    SIGNAL_ROOM_UPDATED,
     STORAGE_SAVE_DELAY,
     STORAGE_VERSION,
     WINDOW_OPEN,
     WINDOW_TILTED,
 )
 from .settings import (
+    find_group,
+    group_enabled,
+    group_options,
     heating_active,
+    is_group,
     is_raining,
     is_settings,
     read_temperature,
@@ -210,7 +215,9 @@ class RoomManager:
         self.entry = entry
         self.name = entry.title
 
-        opts = {**DEFAULT_ROOM, **entry.options}
+        # Gruppe: gibt Timer und Bedingungen vor; ändert sie sich, lädt der Raum neu.
+        self.group_entry_id, self.group_options = self._group_state()
+        opts = {**DEFAULT_ROOM, **entry.options, **self.group_options}
         self.windows = {entity_id: WindowWatch(entity_id) for entity_id in opts[CONF_WINDOWS]}
         self.room_temperature: str | None = opts.get(CONF_ROOM_TEMPERATURE) or None
         self.heating: str | None = opts.get(CONF_HEATING) or None
@@ -303,13 +310,24 @@ class RoomManager:
         self._unsubs.append(async_at_started(self.hass, self._async_check))
         self._notify()
 
+    def _group_state(self) -> tuple[str | None, dict[str, Any]]:
+        """Gruppe des Raums (Eintrags-ID) und was sie vorgibt."""
+        group = find_group(self.hass, self.entry.entry_id)
+        return (group.entry_id if group else None), group_options(group)
+
     @callback
     def _async_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        """Einstellungen angelegt, geändert oder gelöscht: mit neuem Stand neu laden."""
-        if entry.domain != DOMAIN or not is_settings(entry):
+        """Einstellungen oder eine Gruppe angelegt, geändert oder gelöscht.
+
+        Betrifft es diesen Raum, lädt er mit dem neuen Stand neu.
+        """
+        if entry.domain != DOMAIN or not (is_settings(entry) or is_group(entry)):
             return
-        if settings_options(self.hass) != self.settings:
-            LOGGER.debug("%s: Einstellungen geändert (%s), lade neu", self.name, change)
+        if settings_options(self.hass) != self.settings or self._group_state() != (
+            self.group_entry_id,
+            self.group_options,
+        ):
+            LOGGER.debug("%s: %s geändert (%s), lade neu", self.name, entry.title, change)
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
     @callback
@@ -417,6 +435,16 @@ class RoomManager:
         """Überwachung ein-/ausschalten. Wieder an: Überfälliges wird sofort gemeldet."""
         self.enabled = enabled
         self._async_check()
+
+    @callback
+    def async_refresh(self) -> None:
+        """Neu prüfen, z. B. nachdem die Gruppe ihre Überwachung umgeschaltet hat."""
+        self._async_check()
+
+    @property
+    def active(self) -> bool:
+        """Erinnert der Raum? Eigene Überwachung an und, falls Mitglied, die der Gruppe."""
+        return self.enabled and group_enabled(self.hass, self.group_entry_id)
 
     @property
     def reminder_windows(self) -> list[str]:
@@ -578,6 +606,7 @@ class RoomManager:
             self._notify()
             return
         now = dt_util.now()
+        active = self.active
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
         checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
         for watch in self.windows.values():
@@ -585,10 +614,10 @@ class RoomManager:
                 continue
             if not raining:
                 watch.rain_reminded = False  # nächster Regen erinnert wieder
-            elif self.enabled and not watch.rain_reminded:
+            elif active and not watch.rain_reminded:
                 watch.rain_reminded = True
                 self._remind(watch, REASON_RAIN, now, self._text("reason_rain"))
-            if self.enabled and watch.due is not None and watch.due <= now:
+            if active and watch.due is not None and watch.due <= now:
                 if checked is None:
                     checked = self.check_conditions()
                 met, conditions = checked
@@ -732,5 +761,8 @@ class RoomManager:
 
     @callback
     def _notify(self) -> None:
+        """Eigene Entitäten und die der Gruppe aktualisieren."""
         for update_callback in list(self._listeners):
             update_callback()
+        if self.group_entry_id is not None:
+            async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATED, self.entry.entry_id)

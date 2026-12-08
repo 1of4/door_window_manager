@@ -34,6 +34,8 @@ drinnen). Bei Regen erinnert die Integration sofort.
 - **Ereignis** `door_window_manager_reminder` bei jeder Erinnerung, für eigene Automationen.
 - **Überwachung pro Raum** ein- und ausschaltbar. Wieder eingeschaltet, kommen überfällige
   Erinnerungen sofort.
+- **Gruppen:** mehrere Räume mit gemeinsamen Timern und Bedingungen (z. B. ein Stockwerk), mit
+  eigenem Schalter „Überwachung“ und zusammengefassten Entitäten.
 
 ## Unterstützte Sensoren
 
@@ -58,10 +60,10 @@ Voraussetzung: Home Assistant 2025.1 oder neuer.
 
 ## Einrichtung
 
-*Integration hinzufügen → DoorWindowManager* fragt, ob ein **Raum** oder die **Einstellungen**
-eingerichtet werden. Am besten zuerst die Einstellungen anlegen: Bedingungen, die Außentemperatur
+*Integration hinzufügen → DoorWindowManager* fragt, ob ein **Raum**, eine **Gruppe** oder die
+**Einstellungen** eingerichtet werden. Am besten zuerst die Einstellungen anlegen: Bedingungen, die Außentemperatur
 oder Regen brauchen, lassen sich sonst nicht einschalten. Alles außer dem Namen eines Raums lässt
-sich später über *Konfigurieren* ändern.
+sich später über *Konfigurieren* ändern (der Name einer Gruppe ebenso wenig).
 
 **Einstellungen** (gelten für alle Räume, nur ein Eintrag; ändern sie sich, laden die Räume neu)
 
@@ -100,13 +102,39 @@ sich später über *Konfigurieren* ändern.
 | Heizung läuft | Heizung des Raums heizt gerade | aus |
 | Bei Regen sofort erinnern | siehe *Funktionen* | aus |
 
+## Gruppen
+
+Eine Gruppe ist ein eigener Eintrag (*Integration hinzufügen → DoorWindowManager → Gruppe*):
+Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
+
+- Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur und
+  Heizung bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
+- *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster und Entitäten. Seine eigenen
+  Timer und Bedingungen bleiben gespeichert und gelten wieder, wenn er die Gruppe verlässt.
+- Schaltet die Gruppe „Außen kälter als innen“ oder „Heizung läuft“ ein, braucht jeder ihrer
+  Räume eine Raumtemperatur bzw. Heizung.
+- Erinnert wird nur, wenn die Überwachung des Raums **und** die der Gruppe an sind. Wieder
+  eingeschaltet, kommen überfällige Erinnerungen sofort.
+- Wird eine Gruppe angelegt, geändert oder gelöscht, laden die betroffenen Räume neu. Ihr Stand
+  bleibt erhalten: Eine schon verschickte Erinnerung kommt nicht noch einmal, neue Zeiten gelten
+  ab dem Öffnen bzw. ab der letzten Erinnerung.
+- Die Erinnerungen selbst verschickt weiter jeder Raum (Titel = Name des Raums).
+
 ## Entitäten pro Raum
 
 | Entität | Beschreibung |
 |---|---|
-| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). |
+| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). Attribut `monitoring`: ob der Raum gerade erinnert (eigene Überwachung und die seiner Gruppe an). |
 | `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. Attribut `open_windows`: je offenem Fenster `state` (`open`/`tilted`), `since` (offen seit), `due` (nächste Erinnerung; in der Vergangenheit = wartet auf die Bedingungen, leer = keine Wiederholung) und `reminders` (Zahl der Erinnerungen per Timer). |
 | `switch.<raum>_uberwachung` | Erinnerungen für den Raum ein/aus (bleibt nach einem Neustart erhalten) |
+
+## Entitäten pro Gruppe
+
+| Entität | Beschreibung |
+|---|---|
+| `binary_sensor.<gruppe>_erinnerung` | An, sobald einer ihrer Räume erinnert hat. Attribute `windows` und `reasons` aller Räume, `monitoring` = Überwachung der Gruppe. |
+| `sensor.<gruppe>_nachste_erinnerung` | Früheste nächste Erinnerung ihrer Räume; Attribut `open_windows` aller Räume |
+| `switch.<gruppe>_uberwachung` | Erinnerungen für alle Räume der Gruppe ein/aus, zusätzlich zu den Schaltern der Räume (bleibt nach einem Neustart erhalten) |
 
 ## Ereignis
 

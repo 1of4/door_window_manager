@@ -1,4 +1,4 @@
-"""Config- und Options-Flow für DoorWindowManager: Einstellungen und Räume."""
+"""Config- und Options-Flow für DoorWindowManager: Einstellungen, Räume und Gruppen."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from .const import (
     CONF_COND_RAIN,
     CONF_ENTRY_TYPE,
     CONF_HEATING,
+    CONF_MEMBERS,
     CONF_NOTIFY_ENTITIES,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
@@ -36,14 +37,29 @@ from .const import (
     DEFAULT_ROOM,
     DEFAULT_SETTINGS,
     DOMAIN,
+    ENTRY_TYPE_GROUP,
     ENTRY_TYPE_ROOM,
     ENTRY_TYPE_SETTINGS,
+    GROUP_KEYS,
     ROOM_ENTITY_KEYS,
     SETTINGS_TITLE,
     SETTINGS_UNIQUE_ID,
     TIMER_KEYS,
 )
-from .settings import is_settings, settings_entry, settings_options
+from .settings import (
+    find_group,
+    group_entries,
+    group_members,
+    group_options,
+    is_group,
+    is_settings,
+    room_entries,
+    settings_entry,
+    settings_options,
+)
+
+# Voreinstellungen einer neuen Gruppe: Timer und Bedingungen wie bei einem neuen Raum
+DEFAULT_GROUP: dict[str, Any] = {CONF_MEMBERS: [], **{key: DEFAULT_ROOM[key] for key in GROUP_KEYS}}
 
 WINDOWS_SELECTOR = selector.EntitySelector(
     {"filter": [{"domain": ["binary_sensor", "sensor"]}], "multiple": True}
@@ -129,6 +145,45 @@ def room_schema(values: Mapping[str, Any], with_name: bool) -> vol.Schema:
     return vol.Schema(fields)
 
 
+def group_schema(hass: HomeAssistant, *, with_name: bool) -> vol.Schema:
+    """Seite „Gruppe“: Name (nur beim Anlegen) und Räume."""
+    members = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[
+                selector.SelectOptionDict(value=e.entry_id, label=e.title)
+                for e in sorted(room_entries(hass), key=lambda e: e.title)
+            ],
+            multiple=True,
+            mode=selector.SelectSelectorMode.LIST,
+        )
+    )
+    fields: dict[Any, Any] = {}
+    if with_name:
+        fields[vol.Required(CONF_NAME)] = selector.TextSelector()
+    fields[vol.Optional(CONF_MEMBERS, default=list)] = members
+    return vol.Schema(fields)
+
+
+def members_errors(
+    hass: HomeAssistant, members: list[str], own_group_id: str | None = None
+) -> dict[str, str]:
+    """Ein Raum darf nur in einer Gruppe sein."""
+    for group in group_entries(hass):
+        if group.entry_id != own_group_id and set(members) & set(group_members(group)):
+            return {CONF_MEMBERS: "member_in_other_group"}
+    return {}
+
+
+def member_errors(shared: Mapping[str, Any], values: Mapping[str, Any]) -> dict[str, str]:
+    """Raum in einer Gruppe: die Bedingungen der Gruppe brauchen seine Entitäten."""
+    errors: dict[str, str] = {}
+    if shared.get(CONF_COND_COLDER) and not values.get(CONF_ROOM_TEMPERATURE):
+        errors[CONF_ROOM_TEMPERATURE] = "group_needs_room_temperature"
+    if shared.get(CONF_COND_HEATING) and not values.get(CONF_HEATING):
+        errors[CONF_HEATING] = "group_needs_heating"
+    return errors
+
+
 def timer_schema(values: Mapping[str, Any]) -> vol.Schema:
     """Seite „Timer“: Minuten bis zur Erinnerung und bis zur Wiederholung."""
     return vol.Schema(
@@ -165,30 +220,52 @@ def apply_room_entities(values: Mapping[str, Any], user_input: Mapping[str, Any]
     return new
 
 
-def conditions_errors(hass: HomeAssistant, values: Mapping[str, Any]) -> dict[str, str]:
-    """Eingeschaltete Bedingungen brauchen ihre Entitäten."""
+def conditions_errors(
+    hass: HomeAssistant,
+    values: Mapping[str, Any],
+    members: list[Mapping[str, Any]] | None = None,
+) -> dict[str, str]:
+    """Eingeschaltete Bedingungen brauchen ihre Entitäten.
+
+    Raum: in seinen Werten. Gruppe (members = Optionen ihrer Räume): in jedem Raum.
+    """
+    rooms = [values] if members is None else members
+    prefix = "" if members is None else "member_"
     settings = settings_options(hass)
     outdoor = settings.get(CONF_OUTDOOR_TEMPERATURE)
     errors: dict[str, str] = {}
     if values[CONF_COND_COLDER]:
-        if not values.get(CONF_ROOM_TEMPERATURE):
-            errors[CONF_COND_COLDER] = "room_temperature_missing"
+        if not all(room.get(CONF_ROOM_TEMPERATURE) for room in rooms):
+            errors[CONF_COND_COLDER] = f"{prefix}room_temperature_missing"
         elif not outdoor:
             errors[CONF_COND_COLDER] = "outdoor_missing"
     if values[CONF_COND_BELOW] and not outdoor:
         errors[CONF_COND_BELOW] = "outdoor_missing"
-    if values[CONF_COND_HEATING] and not values.get(CONF_HEATING):
-        errors[CONF_COND_HEATING] = "heating_missing"
+    if values[CONF_COND_HEATING] and not all(room.get(CONF_HEATING) for room in rooms):
+        errors[CONF_COND_HEATING] = f"{prefix}heating_missing"
     if values[CONF_COND_RAIN] and not settings.get(CONF_RAIN_SENSOR):
         errors[CONF_COND_RAIN] = "rain_missing"
     return errors
 
 
+def _member_options(hass: HomeAssistant, members: list[str]) -> list[Mapping[str, Any]]:
+    """Optionen der (noch vorhandenen) Räume einer Gruppe."""
+    return [
+        entry.options
+        for entry_id in members
+        if (entry := hass.config_entries.async_get_entry(entry_id)) is not None
+    ]
+
+
 class _RoomSteps:
-    """Seiten „Timer“ und „Bedingungen“, gemeinsam für Config- und Options-Flow."""
+    """Seiten „Timer“ und „Bedingungen“, gemeinsam für Räume und Gruppen.
+
+    _members ist None für einen Raum, für eine Gruppe die Liste ihrer Räume.
+    """
 
     hass: HomeAssistant
     _values: dict[str, Any]
+    _members: list[str] | None = None
 
     async def async_step_timer(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -202,7 +279,8 @@ class _RoomSteps:
         errors: dict[str, str] = {}
         values = {**self._values, **(user_input or {})}
         if user_input is not None:
-            errors = conditions_errors(self.hass, values)
+            members = None if self._members is None else _member_options(self.hass, self._members)
+            errors = conditions_errors(self.hass, values, members)
             if not errors:
                 values[CONF_COLDER_MARGIN] = float(values[CONF_COLDER_MARGIN])
                 values[CONF_OUTDOOR_THRESHOLD] = float(values[CONF_OUTDOOR_THRESHOLD])
@@ -217,7 +295,7 @@ class _RoomSteps:
 
 
 class DoorWindowManagerConfigFlow(_RoomSteps, ConfigFlow, domain=DOMAIN):
-    """Einstellungen oder einen Raum anlegen."""
+    """Einstellungen, einen Raum oder eine Gruppe anlegen."""
 
     VERSION = 1
 
@@ -231,7 +309,30 @@ class DoorWindowManagerConfigFlow(_RoomSteps, ConfigFlow, domain=DOMAIN):
         return DoorWindowManagerOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="user", menu_options=["room", "settings"])
+        return self.async_show_menu(step_id="user", menu_options=["room", "group", "settings"])
+
+    async def async_step_group(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Name und Räume der Gruppe; jeder Name nur einmal, jeder Raum in höchstens einer Gruppe."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = (user_input.get(CONF_NAME) or "").strip()
+            self._async_abort_entries_match({CONF_NAME: name})
+            members = list(user_input.get(CONF_MEMBERS) or [])
+            errors = members_errors(self.hass, members)
+            if not name:
+                errors[CONF_NAME] = "name_empty"
+            if not errors:
+                self._name = name
+                self._members = members
+                self._values = {**DEFAULT_GROUP, CONF_MEMBERS: members}
+                return await self.async_step_timer()
+        return self.async_show_form(
+            step_id="group",
+            data_schema=self.add_suggested_values_to_schema(
+                group_schema(self.hass, with_name=True), user_input or {}
+            ),
+            errors=errors,
+        )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
@@ -267,15 +368,18 @@ class DoorWindowManagerConfigFlow(_RoomSteps, ConfigFlow, domain=DOMAIN):
         )
 
     def _async_finish(self) -> ConfigFlowResult:
+        entry_type = ENTRY_TYPE_ROOM if self._members is None else ENTRY_TYPE_GROUP
         return self.async_create_entry(
             title=self._name,
-            data={CONF_ENTRY_TYPE: ENTRY_TYPE_ROOM, CONF_NAME: self._name},
+            data={CONF_ENTRY_TYPE: entry_type, CONF_NAME: self._name},
             options=self._values,
         )
 
 
 class DoorWindowManagerOptionsFlow(_RoomSteps, OptionsFlow):
-    """Einstellungen oder einen Raum ändern."""
+    """Einstellungen, einen Raum oder eine Gruppe ändern."""
+
+    _group: ConfigEntry  # Gruppe eines Raums (nur Seite „member“)
 
     def __init__(self) -> None:
         self._values: dict[str, Any] = {}
@@ -283,8 +387,56 @@ class DoorWindowManagerOptionsFlow(_RoomSteps, OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if is_settings(self.config_entry):
             return await self.async_step_settings()
+        if is_group(self.config_entry):
+            self._values = {**DEFAULT_GROUP, **self.config_entry.options}
+            return await self.async_step_group()
         self._values = {**DEFAULT_ROOM, **self.config_entry.options}
+        if (group := find_group(self.hass, self.config_entry.entry_id)) is not None:
+            self._group = group
+            return await self.async_step_member()
         return await self.async_step_room()
+
+    async def async_step_group(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            members = list(user_input.get(CONF_MEMBERS) or [])
+            errors = members_errors(self.hass, members, self.config_entry.entry_id)
+            if not errors:
+                self._members = members
+                self._values[CONF_MEMBERS] = members
+                return await self.async_step_timer()
+        # Gelöschte Räume nicht vorschlagen (sonst lehnt die Auswahl sie ab)
+        known = {e.entry_id for e in room_entries(self.hass)}
+        current = [m for m in group_members(self.config_entry) if m in known]
+        return self.async_show_form(
+            step_id="group",
+            data_schema=self.add_suggested_values_to_schema(
+                group_schema(self.hass, with_name=False), user_input or {CONF_MEMBERS: current}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_member(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Raum in einer Gruppe: nur Fenster und Entitäten, Timer und Bedingungen gibt sie vor.
+
+        Die eigenen Timer und Bedingungen bleiben erhalten und gelten wieder, wenn der Raum
+        die Gruppe verlässt.
+        """
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get(CONF_WINDOWS):
+                errors[CONF_WINDOWS] = "windows_missing"
+            else:
+                values = apply_room_entities(self._values, user_input)
+                errors = member_errors(group_options(self._group), values)
+                if not errors:
+                    return self.async_create_entry(data=values)
+        return self.async_show_form(
+            step_id="member",
+            data_schema=room_schema(user_input or self._values, with_name=False),
+            errors=errors,
+            description_placeholders={"group": self._group.title},
+        )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

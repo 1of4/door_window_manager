@@ -37,6 +37,7 @@ from custom_components.door_window_manager.const import (
     CONF_COND_RAIN,
     CONF_ENTRY_TYPE,
     CONF_HEATING,
+    CONF_MEMBERS,
     CONF_NOTIFY_ENTITIES,
     CONF_OPEN_MINUTES,
     CONF_OUTDOOR_TEMPERATURE,
@@ -50,9 +51,11 @@ from custom_components.door_window_manager.const import (
     DEFAULT_ROOM,
     DEFAULT_SETTINGS,
     DOMAIN,
+    ENTRY_TYPE_GROUP,
     ENTRY_TYPE_ROOM,
     ENTRY_TYPE_SETTINGS,
     EVENT_REMINDER,
+    GROUP_KEYS,
     REASON_RAIN,
     REASON_TIMER,
     SETTINGS_TITLE,
@@ -64,6 +67,7 @@ from custom_components.door_window_manager.room import (
     window_level,
 )
 from custom_components.door_window_manager.settings import (
+    DATA_GROUP_ENABLED,
     heating_active,
     is_raining,
     read_temperature,
@@ -80,6 +84,10 @@ PHONE = "notify.handy"
 REMINDER = "binary_sensor.bad_reminder"
 NEXT = "sensor.bad_next_reminder"
 MONITORING = "switch.bad_monitoring"
+
+GROUP_REMINDER = "binary_sensor.obergeschoss_reminder"
+GROUP_NEXT = "sensor.obergeschoss_next_reminder"
+GROUP_MONITORING = "switch.obergeschoss_monitoring"
 
 START = datetime(2026, 12, 8, 8, 0, tzinfo=dt_util.UTC)
 
@@ -127,6 +135,24 @@ def _room(hass: HomeAssistant, name: str = "Bad", **options) -> MockConfigEntry:
         title=name,
         data={CONF_ENTRY_TYPE: ENTRY_TYPE_ROOM, CONF_NAME: name},
         options={**DEFAULT_ROOM, CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR, **options},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+def _group(
+    hass: HomeAssistant, members: list, name: str = "Obergeschoss", **options
+) -> MockConfigEntry:
+    """Gruppe; members: Einträge oder Eintrags-IDs."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=name,
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_GROUP, CONF_NAME: name},
+        options={
+            CONF_MEMBERS: [m if isinstance(m, str) else m.entry_id for m in members],
+            **{key: DEFAULT_ROOM[key] for key in GROUP_KEYS},
+            **options,
+        },
     )
     entry.add_to_hass(hass)
     return entry
@@ -951,6 +977,162 @@ async def test_restart_unreadable_state(
 
 
 # ----------------------------------------------------------------------
+# Gruppen
+# ----------------------------------------------------------------------
+
+
+async def test_group_sets_timers_and_conditions(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Die Gruppe gibt Timer und Bedingungen vor und fasst ihre Räume zusammen."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)  # eigene Werte: gekippt 30 min, keine Bedingungen
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR], CONF_OPEN_MINUTES: 60})
+    _group(
+        hass,
+        [bad, kueche],
+        **{
+            CONF_OPEN_MINUTES: 8,
+            CONF_TILTED_MINUTES: 5,
+            CONF_REPEAT_MINUTES: 0,
+            CONF_COND_COLDER: True,
+        },
+    )
+    await _start(hass, bad)
+    assert bad.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=5)
+    assert kueche.runtime_data.durations[WindowLevel.OPEN] == timedelta(minutes=8)
+    assert bad.runtime_data.cond_colder is True
+    assert hass.states.get(GROUP_REMINDER).state == "off"
+    assert hass.states.get(GROUP_NEXT).state == "unknown"
+
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 2)
+    await _set(hass, DOOR, "on")
+    # Früheste Erinnerung aller Räume: Fenster um 08:05 (Tür 08:10)
+    assert dt_util.parse_datetime(hass.states.get(GROUP_NEXT).state) == START + timedelta(minutes=5)
+    assert set(hass.states.get(GROUP_NEXT).attributes["open_windows"]) == {WINDOW, DOOR}
+
+    await _advance(hass, freezer, 3)
+    assert len(notify_calls) == 1
+    state = hass.states.get(GROUP_REMINDER)
+    assert state.state == "on"
+    assert state.attributes["windows"] == [WINDOW]
+    assert state.attributes["reasons"][WINDOW].startswith(
+        "tilted for more than 5 min; colder outside than inside"
+    )
+    assert state.attributes["monitoring"] is True
+    assert dt_util.parse_datetime(hass.states.get(GROUP_NEXT).state) == START + timedelta(minutes=10)
+
+
+async def test_group_monitoring_switch(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Schalter der Gruppe aus: ihre Räume erinnern nicht; wieder an: Überfälliges sofort."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    group = _group(hass, [bad])
+    await _start(hass, bad)
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": GROUP_MONITORING}, blocking=True
+    )
+    assert hass.states.get(REMINDER).attributes["monitoring"] is False
+    assert hass.states.get(MONITORING).state == "on"
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 15)
+    assert len(notify_calls) == 0
+
+    # Bleibt aus, auch während und nachdem die Gruppe neu lädt
+    assert await hass.config_entries.async_reload(group.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(GROUP_MONITORING).state == "off"
+    await _advance(hass, freezer, 1)
+    assert len(notify_calls) == 0
+
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": GROUP_MONITORING}, blocking=True
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["monitoring"] is True
+    assert hass.states.get(GROUP_REMINDER).state == "on"
+
+
+async def test_group_changes_reload_rooms(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Gruppe anlegen, ändern, löschen: betroffene Räume laden neu und behalten ihren Stand."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)  # eigene Werte: gekippt 30, Wiederholung 15
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    await _start(hass, bad)
+    await _set(hass, WINDOW, "tilted")
+    await _advance(hass, freezer, 30)
+    assert len(notify_calls) == 1
+    first_kueche = kueche.runtime_data
+
+    result = await _menu(hass, "group")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Obergeschoss", CONF_MEMBERS: [bad.entry_id]}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_OPEN_MINUTES: 10, CONF_TILTED_MINUTES: 20, CONF_REPEAT_MINUTES: 5},
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    group = result["result"]
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(notify_calls) == 1
+    assert bad.runtime_data.group_entry_id == group.entry_id
+    assert kueche.runtime_data is first_kueche
+    assert hass.states.get(GROUP_REMINDER).state == "on"
+    # Wiederholung ab der letzten Erinnerung (08:30) im Takt der Gruppe
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=35)
+
+    hass.config_entries.async_update_entry(
+        group,
+        options={
+            **group.options,
+            CONF_MEMBERS: [bad.entry_id, kueche.entry_id],
+            CONF_REPEAT_MINUTES: 12,
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert kueche.runtime_data is not first_kueche
+    assert kueche.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=20)
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=42)
+
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": GROUP_MONITORING}, blocking=True
+    )
+    assert hass.data[DATA_GROUP_ENABLED][group.entry_id] is False
+    assert await hass.config_entries.async_remove(group.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert group.entry_id not in hass.data[DATA_GROUP_ENABLED]
+    assert bad.runtime_data.group_entry_id is None
+    assert bad.runtime_data.active is True
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
+    assert len(notify_calls) == 1
+
+
+async def test_group_skips_unknown_members(hass: HomeAssistant) -> None:
+    """Gelöschte, entladene und andere Einträge zählen in der Gruppe nicht mit."""
+    _states(hass, window="open")
+    settings = _settings(hass)
+    bad = _room(hass)
+    _group(hass, [bad, "geloescht", settings])
+    await _start(hass, bad)
+    assert set(hass.states.get(GROUP_NEXT).attributes["open_windows"]) == {WINDOW}
+
+    assert await hass.config_entries.async_unload(bad.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(GROUP_NEXT).attributes["open_windows"] == {}
+
+
+# ----------------------------------------------------------------------
 # Hilfsfunktionen
 # ----------------------------------------------------------------------
 
@@ -1025,7 +1207,7 @@ async def _menu(hass: HomeAssistant, step: str) -> dict:
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["room", "settings"]
+    assert result["menu_options"] == ["room", "group", "settings"]
     return await hass.config_entries.flow.async_configure(
         result["flow_id"], {"next_step_id": step}
     )
@@ -1184,6 +1366,136 @@ async def test_options_flow_settings(hass: HomeAssistant) -> None:
     assert room.runtime_data.outdoor_temperature is None
 
 
+async def test_flow_group(hass: HomeAssistant) -> None:
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    _group(hass, [kueche], name="Erdgeschoss")
+    await _start(hass, bad)
+
+    result = await _menu(hass, "group")
+    assert result["step_id"] == "group"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: " ", CONF_MEMBERS: [bad.entry_id, kueche.entry_id]}
+    )
+    assert result["errors"] == {CONF_MEMBERS: "member_in_other_group", CONF_NAME: "name_empty"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: " Obergeschoss ", CONF_MEMBERS: [bad.entry_id]}
+    )
+    assert result["step_id"] == "timer"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_OPEN_MINUTES: 5.0, CONF_TILTED_MINUTES: 20.0, CONF_REPEAT_MINUTES: 0.0},
+    )
+    assert result["step_id"] == "conditions"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_HEATING: True}
+    )
+    assert result["errors"] == {CONF_COND_HEATING: "member_heating_missing"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_HEATING: False}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Obergeschoss"
+    assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_GROUP, CONF_NAME: "Obergeschoss"}
+    assert result["options"] == {
+        **{key: DEFAULT_ROOM[key] for key in GROUP_KEYS},
+        CONF_MEMBERS: [bad.entry_id],
+        CONF_OPEN_MINUTES: 5,
+        CONF_TILTED_MINUTES: 20,
+        CONF_REPEAT_MINUTES: 0,
+        CONF_COND_COLDER: True,
+    }
+    await hass.async_block_till_done()
+
+    # Name eines Raums oder einer Gruppe nicht doppelt
+    result = await _menu(hass, "group")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Bad"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_options_flow_group(hass: HomeAssistant) -> None:
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR], CONF_ROOM_TEMPERATURE: None})
+    og = _group(hass, [bad, "geloescht"])
+    eg = _group(hass, [kueche], name="Erdgeschoss")
+    await _start(hass, bad)
+
+    result = await hass.config_entries.options.async_init(og.entry_id)
+    assert result["step_id"] == "group"
+    suggested = {str(k): k.description for k in result["data_schema"].schema}
+    assert suggested[CONF_MEMBERS] == {"suggested_value": [bad.entry_id]}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_MEMBERS: [bad.entry_id, kueche.entry_id]}
+    )
+    assert result["errors"] == {CONF_MEMBERS: "member_in_other_group"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_MEMBERS: [bad.entry_id]}
+    )
+    assert result["step_id"] == "timer"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_TILTED_MINUTES: 7}
+    )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert og.options[CONF_MEMBERS] == [bad.entry_id]
+    assert og.options[CONF_TILTED_MINUTES] == 7
+    assert bad.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=7)
+
+    # Bedingung „außen kälter“ braucht in jedem Raum eine Raumtemperatur
+    result = await hass.config_entries.options.async_init(eg.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_MEMBERS: [kueche.entry_id]}
+    )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_COND_COLDER: True}
+    )
+    assert result["errors"] == {CONF_COND_COLDER: "member_room_temperature_missing"}
+
+
+async def test_options_flow_member(hass: HomeAssistant) -> None:
+    """Raum in einer Gruppe: nur Fenster und Entitäten; eigene Timer bleiben gespeichert."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass, **{CONF_ROOM_TEMPERATURE: None})
+    _group(hass, [bad], **{CONF_COND_COLDER: True, CONF_COND_HEATING: True, CONF_TILTED_MINUTES: 5})
+    await _start(hass, bad)
+
+    result = await hass.config_entries.options.async_init(bad.entry_id)
+    assert result["step_id"] == "member"
+    assert result["description_placeholders"] == {"group": "Obergeschoss"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_WINDOWS: []}
+    )
+    assert result["errors"] == {CONF_WINDOWS: "windows_missing"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_WINDOWS: [WINDOW]}
+    )
+    assert result["errors"] == {
+        CONF_ROOM_TEMPERATURE: "group_needs_room_temperature",
+        CONF_HEATING: "group_needs_heating",
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_HEATING: HEATING},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert bad.options[CONF_WINDOWS] == [WINDOW, DOOR]
+    assert bad.options[CONF_HEATING] == HEATING
+    assert bad.options[CONF_TILTED_MINUTES] == DEFAULT_ROOM[CONF_TILTED_MINUTES]
+    assert bad.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=5)
+
+
 async def test_translations_complete(hass: HomeAssistant) -> None:
     """Jedes Feld hat in jeder Sprache Text und Beschreibung; Menü, Fehler, Abbrüche,
     Entitäten und Nachrichten sind vollständig."""
@@ -1191,8 +1503,15 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
     for flow in ("config", "options"):
         steps[(flow, "settings")] = config_flow.settings_schema(DEFAULT_SETTINGS)
         steps[(flow, "room")] = config_flow.room_schema({}, with_name=flow == "config")
+        steps[(flow, "group")] = config_flow.group_schema(hass, with_name=flow == "config")
         steps[(flow, "timer")] = config_flow.timer_schema(DEFAULT_ROOM)
         steps[(flow, "conditions")] = config_flow.conditions_schema(DEFAULT_ROOM)
+    steps[("options", "member")] = config_flow.room_schema({}, with_name=False)
+    member_errors = {
+        "member_in_other_group",
+        "member_room_temperature_missing",
+        "member_heating_missing",
+    }
     errors = {
         "windows_missing",
         "room_temperature_missing",
@@ -1210,9 +1529,13 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             assert keys == set(texts["data"]), f"{file.name}: {flow}.{step}.data"
             assert keys == set(texts["data_description"]), f"{file.name}: {flow}.{step}.data_description"
             assert all(texts["data_description"].values()), f"{file.name}: {flow}.{step}"
-        assert set(strings["config"]["step"]["user"]["menu_options"]) == {"room", "settings"}
-        assert set(strings["config"]["error"]) == errors | {"name_empty"}, file.name
-        assert set(strings["options"]["error"]) == errors, file.name
+        assert set(strings["config"]["step"]["user"]["menu_options"]) == {"room", "group", "settings"}
+        assert "{group}" in strings["options"]["step"]["member"]["description"], file.name
+        assert set(strings["config"]["error"]) == errors | member_errors | {"name_empty"}, file.name
+        assert set(strings["options"]["error"]) == errors | member_errors | {
+            "group_needs_room_temperature",
+            "group_needs_heating",
+        }, file.name
         assert set(strings["config"]["abort"]) == {
             "already_configured",
             "settings_exists",

@@ -6,6 +6,7 @@
         "description": "What do you want to set up?",
         "menu_options": {
           "room": "Room",
+          "group": "Group (timers and conditions for several rooms)",
           "settings": "Settings (for all rooms)"
         }
       },
@@ -39,6 +40,18 @@
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+        }
+      },
+      "group": {
+        "title": "Group",
+        "description": "The group sets timers and conditions for its rooms. Windows, room temperature and heating stay with the room. The rooms reload afterwards.",
+        "data": {
+          "name": "Name",
+          "members": "Rooms"
+        },
+        "data_description": {
+          "name": "Name of the group. Each name only once (also not as a room).",
+          "members": "Each room can only be in one group. Reminders are sent only if monitoring is on for both the room and the group."
         }
       },
       "timer": {
@@ -82,10 +95,13 @@
       "room_temperature_missing": "This needs a room temperature.",
       "outdoor_missing": "This needs an outdoor temperature in the settings.",
       "heating_missing": "This needs a heating entity for the room.",
-      "rain_missing": "This needs a rain sensor in the settings."
+      "rain_missing": "This needs a rain sensor in the settings.",
+      "member_in_other_group": "At least one of the rooms already belongs to another group.",
+      "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
+      "member_heating_missing": "Every room of the group needs a heating entity for this."
     },
     "abort": {
-      "already_configured": "A room with this name already exists.",
+      "already_configured": "A room or group with this name already exists.",
       "settings_exists": "The settings already exist. Change them via \"Configure\".",
       "already_in_progress": "The settings are already being set up."
     }
@@ -120,6 +136,30 @@
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+        }
+      },
+      "member": {
+        "title": "Room",
+        "description": "Timers and conditions are set by the group \"{group}\". Only the room's windows and entities are set here.",
+        "data": {
+          "windows": "Windows and doors",
+          "room_temperature": "Room temperature",
+          "heating": "Heating"
+        },
+        "data_description": {
+          "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
+          "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
+          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+        }
+      },
+      "group": {
+        "title": "Group",
+        "description": "The group sets timers and conditions for its rooms. Windows, room temperature and heating stay with the room. The rooms reload afterwards.",
+        "data": {
+          "members": "Rooms"
+        },
+        "data_description": {
+          "members": "Each room can only be in one group. Reminders are sent only if monitoring is on for both the room and the group."
         }
       },
       "timer": {
@@ -162,7 +202,12 @@
       "room_temperature_missing": "This needs a room temperature.",
       "outdoor_missing": "This needs an outdoor temperature in the settings.",
       "heating_missing": "This needs a heating entity for the room.",
-      "rain_missing": "This needs a rain sensor in the settings."
+      "rain_missing": "This needs a rain sensor in the settings.",
+      "member_in_other_group": "At least one of the rooms already belongs to another group.",
+      "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
+      "member_heating_missing": "Every room of the group needs a heating entity for this.",
+      "group_needs_room_temperature": "The group checks \"Colder outside than inside\", so the room needs a room temperature.",
+      "group_needs_heating": "The group checks \"Heating is running\", so the room needs a heating entity."
     }
   },
   "entity": {

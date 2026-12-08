@@ -10,9 +10,10 @@ DOMAIN: Final = "door_window_manager"
 
 LOGGER = logging.getLogger(__package__)
 
-# Eintragsarten: ein Eintrag „Einstellungen“ (höchstens einer) und beliebig viele Räume
+# Eintragsarten: ein Eintrag „Einstellungen“ (höchstens einer), beliebig viele Räume und Gruppen
 CONF_ENTRY_TYPE: Final = "entry_type"
 ENTRY_TYPE_ROOM: Final = "room"
+ENTRY_TYPE_GROUP: Final = "group"
 ENTRY_TYPE_SETTINGS: Final = "settings"
 SETTINGS_UNIQUE_ID: Final = "settings"
 SETTINGS_TITLE: Final = "Einstellungen"
@@ -46,6 +47,18 @@ CONF_COND_RAIN: Final = "cond_rain"
 
 ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING)
 TIMER_KEYS: Final = (CONF_OPEN_MINUTES, CONF_TILTED_MINUTES, CONF_REPEAT_MINUTES)
+CONDITION_KEYS: Final = (
+    CONF_COND_COLDER,
+    CONF_COLDER_MARGIN,
+    CONF_COND_BELOW,
+    CONF_OUTDOOR_THRESHOLD,
+    CONF_COND_HEATING,
+    CONF_COND_RAIN,
+)
+
+# Gruppe: Räume (Eintrags-IDs); gibt ihnen Timer und Bedingungen vor
+CONF_MEMBERS: Final = "members"
+GROUP_KEYS: Final = (*TIMER_KEYS, *CONDITION_KEYS)
 
 DEFAULT_ROOM: Final[dict[str, Any]] = {
     CONF_WINDOWS: [],
@@ -68,6 +81,9 @@ WINDOW_TILTED: Final = "tilted"
 EVENT_REMINDER: Final = f"{DOMAIN}_reminder"
 REASON_TIMER: Final = "timer"
 REASON_RAIN: Final = "rain"
+
+# Ein Raum hat sich geändert (Argument: Eintrags-ID); seine Gruppe aktualisiert ihre Entitäten
+SIGNAL_ROOM_UPDATED: Final = f"{DOMAIN}_room_updated"
 
 # Stand der offenen Fenster je Raum in .storage/door_window_manager.<Eintrags-ID>
 STORAGE_VERSION: Final = 1

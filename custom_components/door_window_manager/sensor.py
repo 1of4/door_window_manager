@@ -1,4 +1,4 @@
-"""Sensor „Nächste Erinnerung“ pro Raum."""
+"""Sensor „Nächste Erinnerung“ pro Raum und Gruppe."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DoorWindowManagerConfigEntry
-from .entity import RoomEntity
-from .room import RoomManager
+from .entity import Manager, RoomEntity
 
 # Werte kommen vom Manager, nichts wird abgefragt.
 PARALLEL_UPDATES = 0
@@ -23,7 +22,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     manager = entry.runtime_data
-    assert manager is not None  # Plattformen gibt es nur für Räume
+    assert manager is not None  # Plattformen gibt es nur für Räume und Gruppen
     async_add_entities([NextReminderSensor(manager)])
 
 
@@ -32,7 +31,7 @@ class NextReminderSensor(RoomEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    def __init__(self, manager: RoomManager) -> None:
+    def __init__(self, manager: Manager) -> None:
         super().__init__(manager, "next_reminder")
 
     @property

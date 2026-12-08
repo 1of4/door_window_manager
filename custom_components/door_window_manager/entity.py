@@ -1,4 +1,4 @@
-"""Gemeinsame Basisklasse der Raum-Entitäten."""
+"""Gemeinsame Basisklasse der Entitäten von Räumen und Gruppen."""
 
 from __future__ import annotations
 
@@ -7,15 +7,18 @@ from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
 from .room import RoomManager
+from .room_group import GroupManager
+
+type Manager = RoomManager | GroupManager
 
 
 class RoomEntity(Entity):
-    """Basis: ein Gerät pro Raum."""
+    """Basis: ein Gerät pro Raum bzw. Gruppe."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(self, manager: RoomManager, key: str) -> None:
+    def __init__(self, manager: Manager, key: str) -> None:
         self._manager = manager
         entry = manager.entry
         self._attr_translation_key = key

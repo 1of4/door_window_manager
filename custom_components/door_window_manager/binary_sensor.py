@@ -1,4 +1,4 @@
-"""Binärsensor „Erinnerung“ pro Raum."""
+"""Binärsensor „Erinnerung“ pro Raum und Gruppe."""
 
 from __future__ import annotations
 
@@ -9,8 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import DoorWindowManagerConfigEntry
-from .entity import RoomEntity
-from .room import RoomManager
+from .entity import Manager, RoomEntity
 
 # Werte kommen vom Manager, nichts wird abgefragt.
 PARALLEL_UPDATES = 0
@@ -22,14 +21,14 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     manager = entry.runtime_data
-    assert manager is not None  # Plattformen gibt es nur für Räume
+    assert manager is not None  # Plattformen gibt es nur für Räume und Gruppen
     async_add_entities([ReminderSensor(manager)])
 
 
 class ReminderSensor(RoomEntity, BinarySensorEntity):
-    """An, solange an ein offenes Fenster des Raums erinnert wurde."""
+    """An, solange an ein offenes Fenster des Raums (der Gruppe) erinnert wurde."""
 
-    def __init__(self, manager: RoomManager) -> None:
+    def __init__(self, manager: Manager) -> None:
         super().__init__(manager, "reminder")
 
     @property
@@ -41,4 +40,5 @@ class ReminderSensor(RoomEntity, BinarySensorEntity):
         return {
             "windows": self._manager.reminder_windows,
             "reasons": self._manager.reminder_reasons,
+            "monitoring": self._manager.active,
         }

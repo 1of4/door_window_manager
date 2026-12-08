@@ -6,6 +6,7 @@
         "description": "Was soll eingerichtet werden?",
         "menu_options": {
           "room": "Raum",
+          "group": "Gruppe (Timer und Bedingungen für mehrere Räume)",
           "settings": "Einstellungen (für alle Räume)"
         }
       },
@@ -39,6 +40,18 @@
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“."
+        }
+      },
+      "group": {
+        "title": "Gruppe",
+        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur und Heizung bleiben beim Raum. Die Räume laden danach neu.",
+        "data": {
+          "name": "Name",
+          "members": "Räume"
+        },
+        "data_description": {
+          "name": "Name der Gruppe. Jeder Name nur einmal (auch nicht als Raum).",
+          "members": "Jeder Raum kann nur in einer Gruppe sein. Erinnert wird nur, wenn die Überwachung des Raums und die der Gruppe an sind."
         }
       },
       "timer": {
@@ -82,10 +95,13 @@
       "room_temperature_missing": "Dafür braucht der Raum eine Raumtemperatur.",
       "outdoor_missing": "Dafür in den Einstellungen eine Außentemperatur eintragen.",
       "heating_missing": "Dafür braucht der Raum eine Heizung.",
-      "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen."
+      "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen.",
+      "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
+      "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
+      "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung."
     },
     "abort": {
-      "already_configured": "Ein Raum mit diesem Namen existiert bereits.",
+      "already_configured": "Ein Raum oder eine Gruppe mit diesem Namen existiert bereits.",
       "settings_exists": "Die Einstellungen gibt es schon. Sie lassen sich über „Konfigurieren“ ändern.",
       "already_in_progress": "Die Einstellungen werden gerade schon angelegt."
     }
@@ -120,6 +136,30 @@
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“."
+        }
+      },
+      "member": {
+        "title": "Raum",
+        "description": "Timer und Bedingungen gibt die Gruppe „{group}“ vor. Hier stehen nur Fenster und Entitäten des Raums.",
+        "data": {
+          "windows": "Fenster und Türen",
+          "room_temperature": "Raumtemperatur",
+          "heating": "Heizung"
+        },
+        "data_description": {
+          "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
+          "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
+          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“."
+        }
+      },
+      "group": {
+        "title": "Gruppe",
+        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur und Heizung bleiben beim Raum. Die Räume laden danach neu.",
+        "data": {
+          "members": "Räume"
+        },
+        "data_description": {
+          "members": "Jeder Raum kann nur in einer Gruppe sein. Erinnert wird nur, wenn die Überwachung des Raums und die der Gruppe an sind."
         }
       },
       "timer": {
@@ -162,7 +202,12 @@
       "room_temperature_missing": "Dafür braucht der Raum eine Raumtemperatur.",
       "outdoor_missing": "Dafür in den Einstellungen eine Außentemperatur eintragen.",
       "heating_missing": "Dafür braucht der Raum eine Heizung.",
-      "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen."
+      "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen.",
+      "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
+      "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
+      "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
+      "group_needs_room_temperature": "Die Gruppe prüft „Außen kälter als innen“, dafür braucht der Raum eine Raumtemperatur.",
+      "group_needs_heating": "Die Gruppe prüft „Heizung läuft“, dafür braucht der Raum eine Heizung."
     }
   },
   "entity": {
