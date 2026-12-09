@@ -22,7 +22,7 @@
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an dessen Geräte.",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
         }
       },
@@ -34,19 +34,21 @@
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
           "heating": "Heizung",
-          "co2_sensor": "CO₂-Sensor"
+          "co2_sensor": "CO₂-Sensor",
+          "owner": "Besitzer"
         },
         "data_description": {
           "name": "Name des Raums, steht im Titel jeder Erinnerung. Jeder Name nur einmal.",
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
-          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen."
+          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
+          "owner": "Person in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App): an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich kein Gerät der Person, gehen sie an alle aus den Einstellungen."
         }
       },
       "group": {
         "title": "Gruppe",
-        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur, Heizung und CO₂-Sensor bleiben beim Raum. Die Räume laden danach neu.",
+        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur, Heizung, CO₂-Sensor und Besitzer bleiben beim Raum. Die Räume laden danach neu.",
         "data": {
           "name": "Name",
           "members": "Räume"
@@ -155,7 +157,7 @@
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an dessen Geräte.",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
         }
       },
@@ -166,13 +168,15 @@
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
           "heating": "Heizung",
-          "co2_sensor": "CO₂-Sensor"
+          "co2_sensor": "CO₂-Sensor",
+          "owner": "Besitzer"
         },
         "data_description": {
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
-          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen."
+          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
+          "owner": "Person in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App): an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich kein Gerät der Person, gehen sie an alle aus den Einstellungen."
         }
       },
       "member": {
@@ -182,18 +186,20 @@
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
           "heating": "Heizung",
-          "co2_sensor": "CO₂-Sensor"
+          "co2_sensor": "CO₂-Sensor",
+          "owner": "Besitzer"
         },
         "data_description": {
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
-          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen."
+          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
+          "owner": "Person in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App): an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich kein Gerät der Person, gehen sie an alle aus den Einstellungen."
         }
       },
       "group": {
         "title": "Gruppe",
-        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur, Heizung und CO₂-Sensor bleiben beim Raum. Die Räume laden danach neu.",
+        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur, Heizung, CO₂-Sensor und Besitzer bleiben beim Raum. Die Räume laden danach neu.",
         "data": {
           "members": "Räume"
         },
@@ -333,7 +339,7 @@
     },
     "room_entities_missing": {
       "title": "DoorWindowManager: Entitäten im Raum {room} fehlen",
-      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt, ohne CO₂-Sensor kommen keine CO₂-Nachrichten. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
+      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt, ohne CO₂-Sensor kommen keine CO₂-Nachrichten, ohne Besitzer gehen die Nachrichten an alle aus den Einstellungen. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
     }
   }
 }

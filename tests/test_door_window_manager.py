@@ -53,6 +53,7 @@ from custom_components.door_window_manager.const import (
     CONF_OPEN_MINUTES,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
+    CONF_OWNER,
     CONF_PERSISTENT,
     CONF_QUIET_END,
     CONF_QUIET_RAIN,
@@ -1765,7 +1766,8 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
 
     # Heizung leeren: dann muss auch die Bedingung aus
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR}
+        result["flow_id"],
+        {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_OWNER: "person.alex"},
     )
     assert result["step_id"] == "timer"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
@@ -1783,6 +1785,8 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert room.options[CONF_WINDOWS] == [WINDOW, DOOR]
     assert CONF_HEATING not in room.options
+    assert room.options[CONF_OWNER] == "person.alex"
+    assert room.runtime_data.owner == "person.alex"
     assert room.options[CONF_COND_HEATING] is False
     assert room.options[CONF_OPEN_MINUTES] == DEFAULT_ROOM[CONF_OPEN_MINUTES]
     assert list(room.runtime_data.windows) == [WINDOW, DOOR]
@@ -2333,6 +2337,8 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     json.dumps(result)
     runtime = result["runtime"]
     assert runtime["group"] == group.entry_id
+    assert runtime["owner"] is None
+    assert runtime["notify_targets"] == [PHONE]
     assert runtime["effective_settings"]["quiet"] == ["22:00", "06:00"]
     assert runtime["effective_settings"]["quiet_rain"] is False
     assert runtime["entity_states"][WINDOW] == "tilted"
@@ -2353,3 +2359,118 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     }
     assert result["runtime"]["enabled"] is True
     assert dt_util.parse_datetime(result["runtime"]["next_reminder"]) == START + timedelta(hours=6)
+
+
+# ----------------------------------------------------------------------
+# Besitzer
+# ----------------------------------------------------------------------
+
+OWNER = "person.alex"
+
+
+def _device(hass: HomeAssistant, name: str, *, notify: bool = True) -> str:
+    """Gerät der Handy-App mit Tracker und (optional) notify.<name>; gibt den Tracker zurück."""
+    app = MockConfigEntry(domain="mobile_app", title=name)
+    app.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=app.entry_id, identifiers={("mobile_app", name)}
+    )
+    registry = er.async_get(hass)
+    if notify:
+        registry.async_get_or_create(
+            "notify", "mobile_app", name, device_id=device.id, suggested_object_id=name
+        )
+    return registry.async_get_or_create(
+        "device_tracker", "mobile_app", name, device_id=device.id, suggested_object_id=name
+    ).entity_id
+
+
+def _targets(notify_calls, room: str) -> list[list[str]]:
+    """Empfänger der Nachrichten eines Raums (Titel = Raumname), in Reihenfolge."""
+    return [call.data["entity_id"] for call in notify_calls if call.data["title"] == room]
+
+
+def _room_issue(hass: HomeAssistant, entry: MockConfigEntry) -> ir.IssueEntry | None:
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"room_entities_missing_{entry.entry_id}")
+
+
+async def test_owner_gets_messages(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Raum mit Besitzer: nur seine Geräte, bevorzugt die aus den Einstellungen; findet sich
+    keins, alle aus den Einstellungen."""
+    caplog.set_level(logging.INFO)
+    _states(hass)
+    phone = _device(hass, "alex_handy")
+    tablet = _device(hass, "alex_tablet")
+    watch = _device(hass, "alex_uhr", notify=False)
+    _device(hass, "isabel_handy")
+    trackers = [phone, tablet, watch, "device_tracker.ohne_register"]
+    hass.states.async_set(OWNER, "home", {"device_trackers": trackers})
+    everyone = [PHONE, "notify.isabel_handy", "notify.alex_handy"]
+    settings = _settings(hass, **{CONF_NOTIFY_ENTITIES: everyone})
+    room = _room(hass, **{CONF_OWNER: OWNER})
+    _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    await _start(hass, room)
+
+    # Gerät des Besitzers aus den Einstellungen: nur dieses (nicht das Tablet);
+    # der Raum ohne Besitzer geht weiter an alle
+    await _set(hass, WINDOW, "open")
+    await _set(hass, DOOR, "on")
+    await _advance(hass, freezer, 10)
+    assert _targets(notify_calls, "Bad") == [["notify.alex_handy"]]
+    assert _targets(notify_calls, "Küche") == [everyone]
+    assert "Bad: Erinnerung (timer) an notify.alex_handy – " in caplog.text
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, room)
+    assert result["runtime"]["owner"] == OWNER
+    assert result["runtime"]["notify_targets"] == ["notify.alex_handy"]
+    assert _room_issue(hass, room) is None
+
+    # Keins seiner Geräte in den Einstellungen: alle seine Geräte
+    hass.config_entries.async_update_entry(
+        settings, options={**settings.options, CONF_NOTIFY_ENTITIES: [PHONE]}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _advance(hass, freezer, 15)
+    assert _targets(notify_calls, "Bad")[-1] == ["notify.alex_handy", "notify.alex_tablet"]
+    assert _targets(notify_calls, "Küche")[-1] == [PHONE]
+
+    # Kein Gerät mehr an der Person: alle aus den Einstellungen, einmal gewarnt
+    await _set(hass, OWNER, "home", device_trackers=[watch])
+    await _advance(hass, freezer, 15)
+    await _advance(hass, freezer, 15)
+    assert _targets(notify_calls, "Bad")[-2:] == [[PHONE], [PHONE]]
+    assert caplog.text.count("kein Gerät mit Benachrichtigung von person.alex") == 1
+
+    # Wieder ein Gerät da
+    await _set(hass, OWNER, "home", device_trackers=[tablet])
+    await _advance(hass, freezer, 15)
+    assert _targets(notify_calls, "Bad")[-1] == ["notify.alex_tablet"]
+    assert caplog.text.count("Geräte von person.alex wieder gefunden") == 1
+    assert len(_targets(notify_calls, "Bad")) == 5
+
+
+async def test_owner_missing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Gelöschte Person: Reparaturhinweis, Nachrichten an alle aus den Einstellungen."""
+    _states(hass)
+    _settings(hass)
+    room = _room(hass, **{CONF_OWNER: "person.weg"})
+    await _start(hass, room)
+    issue = _room_issue(hass, room)
+    assert issue.translation_placeholders == {"room": "Bad", "entities": "person.weg"}
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert _targets(notify_calls, "Bad") == [[PHONE]]
+
+    # Person wieder da, aber ohne Attribut device_trackers (z. B. noch nicht geladen)
+    hass.states.async_set("person.weg", "unknown")
+    await _set(hass, OUTDOOR, "4")
+    assert _room_issue(hass, room) is None
+    await _advance(hass, freezer, 15)
+    assert _targets(notify_calls, "Bad") == [[PHONE], [PHONE]]

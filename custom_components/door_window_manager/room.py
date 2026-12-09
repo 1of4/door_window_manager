@@ -64,6 +64,7 @@ from .const import (
     CONF_OPEN_MINUTES,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
+    CONF_OWNER,
     CONF_PERSISTENT,
     CONF_QUIET_END,
     CONF_QUIET_RAIN,
@@ -99,6 +100,7 @@ from .settings import (
     is_raining,
     is_settings,
     missing_entities,
+    person_notify_entities,
     read_number,
     read_temperature,
     settings_options,
@@ -248,6 +250,7 @@ class RoomManager:
         self.room_temperature: str | None = opts.get(CONF_ROOM_TEMPERATURE) or None
         self.heating: str | None = opts.get(CONF_HEATING) or None
         self.co2_sensor: str | None = opts.get(CONF_CO2) or None
+        self.owner: str | None = opts.get(CONF_OWNER) or None  # Person
         self.durations = {
             WindowLevel.OPEN: timedelta(minutes=int(opts[CONF_OPEN_MINUTES])),
             WindowLevel.TILTED: timedelta(minutes=int(opts[CONF_TILTED_MINUTES])),
@@ -302,6 +305,7 @@ class RoomManager:
         self._snapshot: RoomSnapshot | None = None  # noch nicht übernommener Stand
         self._saved: dict[str, Any] | None = None  # zuletzt gespeicherte Fenster
         self._missing: list[str] | None = None  # fehlende Entitäten laut Reparaturhinweis
+        self._owner_lost = False  # kein Gerät des Besitzers gefunden (einmal protokolliert)
         self.issue_id = f"{ROOM_ISSUE}_{entry.entry_id}"
 
     # ------------------------------------------------------------------
@@ -839,9 +843,10 @@ class RoomManager:
 
     @callback
     def _async_check_entities(self) -> None:
-        """Reparaturhinweis, wenn Fenster, Raumtemperatur, Heizung oder CO₂-Sensor fehlen."""
+        """Reparaturhinweis, wenn eine eingetragene Entität des Raums fehlt (auch der Besitzer)."""
         missing = missing_entities(
-            self.hass, [*self.windows, self.room_temperature, self.heating, self.co2_sensor]
+            self.hass,
+            [*self.windows, self.room_temperature, self.heating, self.co2_sensor, self.owner],
         )
         if missing != self._missing:
             self._missing = missing
@@ -858,11 +863,14 @@ class RoomManager:
             self.room_temperature,
             self.heating,
             self.co2_sensor,
+            self.owner,
             self.outdoor_temperature,
             self.rain_sensor,
         ]
         return {
             "group": self.group_entry_id,
+            "owner": self.owner,
+            "notify_targets": self.notify_targets(),
             "enabled": self.enabled,
             "active": self.active,
             "effective_settings": {
@@ -1004,10 +1012,12 @@ class RoomManager:
         if details := self._temperature_text():
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
+        targets = self.notify_targets()
         LOGGER.info(
-            "%s: Erinnerung (%s) – %s Grund: %s",
+            "%s: Erinnerung (%s) an %s – %s Grund: %s",
             self.name,
             event["reason"],
+            ", ".join(targets) or "-",
             message,
             event["reason_text"],
         )
@@ -1018,12 +1028,39 @@ class RoomManager:
         )
         if self.settings[CONF_PERSISTENT]:
             persistent_notification.async_create(self.hass, message, title, notification_id)
-        if targets := list(self.settings[CONF_NOTIFY_ENTITIES]):
+        if targets:
             self.entry.async_create_background_task(
                 self.hass,
                 self._async_send(targets, title, message, context),
                 f"{DOMAIN} {self.name} notify",
             )
+
+    def notify_targets(self) -> list[str]:
+        """Empfänger der Nachrichten aufs Handy.
+
+        Ohne Besitzer alle aus den Einstellungen. Mit Besitzer nur seine Geräte: die davon, die
+        in den Einstellungen stehen, steht keins dort, alle seine. Findet sich gar keins (Person
+        gelöscht oder ohne Gerät mit Benachrichtigung), wieder alle aus den Einstellungen, damit
+        die Erinnerung nicht verloren geht.
+        """
+        targets = list(self.settings[CONF_NOTIFY_ENTITIES])
+        if self.owner is None:
+            return targets
+        own = person_notify_entities(self.hass, self.owner)
+        if bool(own) == self._owner_lost:
+            self._owner_lost = not own
+            if own:
+                LOGGER.info("%s: Geräte von %s wieder gefunden", self.name, self.owner)
+            else:
+                LOGGER.warning(
+                    "%s: kein Gerät mit Benachrichtigung von %s gefunden, "
+                    "Nachrichten gehen an alle aus den Einstellungen",
+                    self.name,
+                    self.owner,
+                )
+        if not own:
+            return targets
+        return [target for target in targets if target in own] or own
 
     async def _async_send(
         self, targets: list[str], title: str, message: str, context: Context

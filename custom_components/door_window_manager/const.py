@@ -34,6 +34,8 @@ CONF_WINDOWS: Final = "windows"
 CONF_ROOM_TEMPERATURE: Final = "room_temperature"
 CONF_HEATING: Final = "heating"
 CONF_CO2: Final = "co2_sensor"
+# Besitzer (Person): Nachrichten aufs Handy gehen nur an seine Geräte
+CONF_OWNER: Final = "owner"
 # Raum: Timer (Minuten)
 CONF_OPEN_MINUTES: Final = "open_minutes"
 CONF_TILTED_MINUTES: Final = "tilted_minutes"
@@ -59,7 +61,7 @@ CONF_QUIET_END: Final = "quiet_end"
 # Regen-Erinnerung auch in der Ruhezeit (Timer-Erinnerungen bleiben zurückgehalten)
 CONF_QUIET_RAIN: Final = "quiet_rain"
 
-ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING, CONF_CO2)
+ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING, CONF_CO2, CONF_OWNER)
 TIMER_KEYS: Final = (CONF_OPEN_MINUTES, CONF_TILTED_MINUTES, CONF_REPEAT_MINUTES)
 CONDITION_KEYS: Final = (
     CONF_COND_COLDER,

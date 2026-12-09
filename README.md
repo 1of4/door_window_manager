@@ -45,7 +45,9 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   auch für CO₂: Was in der Ruhezeit eintritt, kommt an ihrem Ende, wenn der Wert dann noch passt.
 - **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
-  zu ist. Die Texte sind übersetzt (Deutsch, Englisch) und nennen Fenster, Dauer und Temperaturen:
+  zu ist. Hat ein Raum einen **Besitzer** (Person in Home Assistant), gehen seine Nachrichten nur
+  an dessen Geräte (siehe *Besitzer*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
+  Fenster, Dauer und Temperaturen:
 
   > **Bad**
   > Fenster Bad ist seit 30 min gekippt. Draußen 4,5 °C, drinnen 21,0 °C.
@@ -61,7 +63,7 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
 - **Gruppen:** mehrere Räume mit gemeinsamen Timern und Bedingungen (z. B. ein Stockwerk), mit
   eigenem Schalter „Überwachung“ und zusammengefassten Entitäten.
 - **Reparaturhinweis**, wenn eine eingetragene Entität (Fenster, Raumtemperatur, Heizung,
-  CO₂-Sensor, Außentemperatur, Regensensor, Benachrichtigungsziel) nicht mehr existiert, und
+  CO₂-Sensor, Besitzer, Außentemperatur, Regensensor, Benachrichtigungsziel) nicht mehr existiert, und
   **Diagnose-Download** für die Fehlersuche (siehe *Fehlersuche*).
 
 ## Unterstützte Sensoren
@@ -75,6 +77,7 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
 | Regen | Binärsensor, `on` = Regen |
 | CO₂ | Sensor mit Geräteklasse `carbon_dioxide` (ppm) |
 | Benachrichtigung | Notify-Entitäten (`notify.*`) über `notify.send_message` |
+| Besitzer | Person (`person.*`); ihre Geräte sind die ihrer Tracker |
 
 ## Installation
 
@@ -101,7 +104,7 @@ tragen danach den neuen Namen.
 |---|---|---|
 | Außentemperatur | Sensor oder Wetter-Entität | – |
 | Regensensor | Binärsensor | – |
-| Benachrichtigen | Notify-Entitäten, jede Erinnerung geht an alle | – |
+| Benachrichtigen | Notify-Entitäten, jede Erinnerung geht an alle (in einem Raum mit Besitzer nur an dessen Geräte) | – |
 | Benachrichtigung in Home Assistant | Zusätzlich unter Benachrichtigungen anzeigen | an |
 
 **Raum**
@@ -113,6 +116,7 @@ tragen danach den neuen Namen.
 | Raumtemperatur | Optional, nötig für „Außen kälter als innen“ |
 | Heizung | Optional, nötig für „Heizung läuft“ |
 | CO₂-Sensor | Optional, nötig für die CO₂-Bedingungen |
+| Besitzer | Optional, Person: Die Nachrichten des Raums gehen nur an ihre Geräte (siehe *Besitzer*) |
 
 **Timer**
 
@@ -141,13 +145,35 @@ tragen danach den neuen Namen.
 | Ruhezeit bis | Uhrzeit; vor dem Beginn = über Mitternacht | 06:00 |
 | Regen auch in der Ruhezeit | Regen-Erinnerung auch in der Ruhezeit (braucht „Bei Regen sofort erinnern“) | aus |
 
+## Besitzer
+
+Ein Raum kann einen Besitzer haben, eine Person aus *Einstellungen → Personen*. Dann bekommt nur
+sie die Nachrichten dieses Raums aufs Handy:
+
+1. Geräte der Person sind die Geräte ihrer Tracker (*Geräte verfolgen* an der Person). Die
+   Handy-App legt Tracker und Notify-Entität am selben Gerät an, das passt also von selbst.
+2. Stehen Geräte der Person in den Einstellungen unter *Benachrichtigen*, gehen die Nachrichten
+   nur an diese (z. B. nur das Handy, nicht das Tablet).
+3. Steht keins dort, gehen sie an alle Notify-Entitäten ihrer Geräte. So bekommt jemand die
+   Nachrichten seines Raums, ohne dass er in den Einstellungen stehen und damit auch alle anderen
+   Räume bekommen muss.
+4. Findet sich kein Gerät (Person gelöscht, kein Tracker mit Notify-Entität), gehen die
+   Nachrichten wie ohne Besitzer an alle aus den Einstellungen, damit keine Erinnerung verloren
+   geht. Im Log steht dann einmal eine Warnung; eine gelöschte Person meldet außerdem ein
+   Reparaturhinweis.
+
+Die Benachrichtigung in Home Assistant und das Ereignis bleiben, wie sie sind. Die Geräte werden
+bei jeder Nachricht neu bestimmt; ändert sich die Person, muss der Raum nicht neu laden. Welche
+Geräte gerade gelten, zeigt die Diagnose (`runtime.notify_targets`); das INFO-Log nennt sie bei
+jeder Erinnerung.
+
 ## Gruppen
 
 Eine Gruppe ist ein eigener Eintrag (*Integration hinzufügen → DoorWindowManager → Gruppe*):
 Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
 
-- Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur, Heizung
-  und CO₂-Sensor bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
+- Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur, Heizung,
+  CO₂-Sensor und Besitzer bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
 - *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster und Entitäten. Seine eigenen
   Timer und Bedingungen bleiben gespeichert und gelten wieder, wenn er die Gruppe verlässt.
 - Schaltet die Gruppe „Außen kälter als innen“ oder „Heizung läuft“ ein, braucht jeder ihrer
@@ -304,6 +330,7 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
 |---|---|
 | Keine Erinnerung, obwohl die Zeit um ist | Im Tab bzw. Attribut `open_windows` nachsehen: `due` in der Vergangenheit = wartet auf die Bedingungen (welche, steht in der Diagnose unter `conditions`); `quiet: true` = Ruhezeit. Außerdem prüfen, ob die Überwachung des Raums **und** seiner Gruppe an ist (Attribut `monitoring`). |
 | Keine Nachricht auf dem Handy, aber `binary_sensor.<raum>_erinnerung` ist an | Benachrichtigungsziele in den Einstellungen prüfen. Schlägt das Senden fehl, steht eine Warnung „Nachricht an … nicht gesendet“ im Log. |
+| Nachricht kommt beim falschen Handy an (Raum mit Besitzer) | Diagnose des Raums: `runtime.notify_targets` sind die Empfänger. Fehlt ein Gerät, ist sein Tracker nicht an der Person eingetragen oder es steht ein anderes Gerät der Person unter *Benachrichtigen* (siehe *Besitzer*). |
 | Reparaturhinweis „Entitäten … fehlen“ | Eine eingetragene Entität gibt es nicht mehr (umbenannt oder gelöscht). Unter *Konfigurieren* ersetzen oder entfernen; der Hinweis verschwindet dann von selbst. |
 | Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus oder ist abgestürzt (siehe *Bekannte Einschränkungen*). |
 | Keine CO₂-Nachricht | Hat der Raum einen CO₂-Sensor (in einer Gruppe: der Raum selbst)? Diagnose: `effective_settings.co2_low`/`co2_high` leer = aus. „CO₂ gesunken“ kommt nur einmal je Öffnen und nur nach einem Unterschreiten; „Lüften“ nur bei geschlossenen Fenstern und erneut erst, wenn CO₂ wieder 100 ppm unter dem oberen Wert lag (`co2_suggested` in der Diagnose). |

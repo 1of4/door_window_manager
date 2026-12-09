@@ -147,6 +147,28 @@ def heating_active(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     return state.state == STATE_ON
 
 
+def person_notify_entities(hass: HomeAssistant, person_id: str) -> list[str]:
+    """Benachrichtigungs-Entitäten auf den Geräten einer Person.
+
+    Geräte der Person sind die ihrer Tracker (Attribut device_trackers), z. B. die Handy-App:
+    Sie legt Tracker und Benachrichtigung am selben Gerät an. Leer, wenn die Person fehlt.
+    """
+    if (state := hass.states.get(person_id)) is None:
+        return []
+    registry = er.async_get(hass)
+    devices = {
+        entry.device_id
+        for tracker in state.attributes.get("device_trackers") or []
+        if (entry := registry.async_get(tracker)) is not None and entry.device_id
+    }
+    return sorted(
+        entry.entity_id
+        for device_id in devices
+        for entry in er.async_entries_for_device(registry, device_id)
+        if entry.domain == "notify"
+    )
+
+
 def is_raining(hass: HomeAssistant, entity_id: str | None) -> bool:
     """Regensensor meldet Regen („on“)."""
     if not entity_id or (state := hass.states.get(entity_id)) is None:

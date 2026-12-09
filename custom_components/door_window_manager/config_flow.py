@@ -35,6 +35,7 @@ from .const import (
     CONF_NOTIFY_ENTITIES,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_OUTDOOR_THRESHOLD,
+    CONF_OWNER,
     CONF_PERSISTENT,
     CONF_QUIET_END,
     CONF_QUIET_RAIN,
@@ -82,6 +83,8 @@ HEATING_SELECTOR = selector.EntitySelector(
 CO2_SELECTOR = selector.EntitySelector(
     {"filter": [{"domain": "sensor", "device_class": "carbon_dioxide"}]}
 )
+# Nur Personen von HA selbst, nicht z. B. die einer anderen Instanz über remote_homeassistant
+OWNER_SELECTOR = selector.EntitySelector({"filter": [{"domain": "person", "integration": "person"}]})
 OUTDOOR_SELECTOR = selector.EntitySelector(
     {"filter": [{"domain": "sensor", "device_class": "temperature"}, {"domain": "weather"}]}
 )
@@ -152,7 +155,7 @@ def settings_schema(values: Mapping[str, Any]) -> vol.Schema:
 
 
 def room_schema(values: Mapping[str, Any], with_name: bool) -> vol.Schema:
-    """Seite „Raum“: Name (nur beim Anlegen), Fenster, Raumtemperatur, Heizung, CO₂."""
+    """Seite „Raum“: Name (nur beim Anlegen), Fenster, Raumtemperatur, Heizung, CO₂, Besitzer."""
     fields: dict[Any, Any] = {}
     if with_name:
         fields[vol.Required(CONF_NAME, description=_suggested(values, CONF_NAME))] = (
@@ -168,6 +171,7 @@ def room_schema(values: Mapping[str, Any], with_name: bool) -> vol.Schema:
         HEATING_SELECTOR
     )
     fields[vol.Optional(CONF_CO2, description=_suggested(values, CONF_CO2))] = CO2_SELECTOR
+    fields[vol.Optional(CONF_OWNER, description=_suggested(values, CONF_OWNER))] = OWNER_SELECTOR
     return vol.Schema(fields)
 
 

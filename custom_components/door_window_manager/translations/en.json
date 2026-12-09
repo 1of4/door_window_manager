@@ -22,7 +22,7 @@
         "data_description": {
           "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
           "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
-          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected.",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected; for a room with an owner only to the owner's devices.",
           "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
         }
       },
@@ -34,19 +34,21 @@
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
           "heating": "Heating",
-          "co2_sensor": "CO₂ sensor"
+          "co2_sensor": "CO₂ sensor",
+          "owner": "Owner"
         },
         "data_description": {
           "name": "Name of the room, used as the title of every reminder. Each name only once.",
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
-          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions."
+          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
+          "owner": "Person in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app): to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device of the person is found, they go to everyone in the settings."
         }
       },
       "group": {
         "title": "Group",
-        "description": "The group sets timers and conditions for its rooms. Windows, room temperature, heating and CO₂ sensor stay with the room. The rooms reload afterwards.",
+        "description": "The group sets timers and conditions for its rooms. Windows, room temperature, heating, CO₂ sensor and owner stay with the room. The rooms reload afterwards.",
         "data": {
           "name": "Name",
           "members": "Rooms"
@@ -155,7 +157,7 @@
         "data_description": {
           "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
           "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
-          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected.",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected; for a room with an owner only to the owner's devices.",
           "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
         }
       },
@@ -166,13 +168,15 @@
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
           "heating": "Heating",
-          "co2_sensor": "CO₂ sensor"
+          "co2_sensor": "CO₂ sensor",
+          "owner": "Owner"
         },
         "data_description": {
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
-          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions."
+          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
+          "owner": "Person in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app): to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device of the person is found, they go to everyone in the settings."
         }
       },
       "member": {
@@ -182,18 +186,20 @@
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
           "heating": "Heating",
-          "co2_sensor": "CO₂ sensor"
+          "co2_sensor": "CO₂ sensor",
+          "owner": "Owner"
         },
         "data_description": {
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
-          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions."
+          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
+          "owner": "Person in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app): to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device of the person is found, they go to everyone in the settings."
         }
       },
       "group": {
         "title": "Group",
-        "description": "The group sets timers and conditions for its rooms. Windows, room temperature, heating and CO₂ sensor stay with the room. The rooms reload afterwards.",
+        "description": "The group sets timers and conditions for its rooms. Windows, room temperature, heating, CO₂ sensor and owner stay with the room. The rooms reload afterwards.",
         "data": {
           "members": "Rooms"
         },
@@ -333,7 +339,7 @@
     },
     "room_entities_missing": {
       "title": "DoorWindowManager: entities of room {room} are missing",
-      "description": "These entities of the room \"{room}\" no longer exist: {entities}.\n\nA missing window is not monitored; without room temperature or heating the related conditions count as met, and without a CO₂ sensor there are no CO₂ messages. Replace or remove them under *Settings → Devices & services → DoorWindowManager → {room} → Configure*. This issue then disappears by itself."
+      "description": "These entities of the room \"{room}\" no longer exist: {entities}.\n\nA missing window is not monitored; without room temperature or heating the related conditions count as met, without a CO₂ sensor there are no CO₂ messages, and without the owner messages go to everyone in the settings. Replace or remove them under *Settings → Devices & services → DoorWindowManager → {room} → Configure*. This issue then disappears by itself."
     }
   }
 }
