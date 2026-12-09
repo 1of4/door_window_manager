@@ -89,6 +89,7 @@ from custom_components.door_window_manager.settings import (
     is_raining,
     read_number,
     read_temperature,
+    room_owners,
 )
 
 WINDOW = "sensor.fenster_bad"  # closed / tilted / open
@@ -1767,7 +1768,7 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
     # Heizung leeren: dann muss auch die Bedingung aus
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_OWNER: "person.alex"},
+        {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_OWNER: ["person.alex"]},
     )
     assert result["step_id"] == "timer"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
@@ -1785,8 +1786,8 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert room.options[CONF_WINDOWS] == [WINDOW, DOOR]
     assert CONF_HEATING not in room.options
-    assert room.options[CONF_OWNER] == "person.alex"
-    assert room.runtime_data.owner == "person.alex"
+    assert room.options[CONF_OWNER] == ["person.alex"]
+    assert room.runtime_data.owners == ["person.alex"]
     assert room.options[CONF_COND_HEATING] is False
     assert room.options[CONF_OPEN_MINUTES] == DEFAULT_ROOM[CONF_OPEN_MINUTES]
     assert list(room.runtime_data.windows) == [WINDOW, DOOR]
@@ -2337,7 +2338,7 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     json.dumps(result)
     runtime = result["runtime"]
     assert runtime["group"] == group.entry_id
-    assert runtime["owner"] is None
+    assert runtime["owners"] == []
     assert runtime["notify_targets"] == [PHONE]
     assert runtime["effective_settings"]["quiet"] == ["22:00", "06:00"]
     assert runtime["effective_settings"]["quiet_rain"] is False
@@ -2425,7 +2426,7 @@ async def test_owner_gets_messages(
     assert _targets(notify_calls, "Küche") == [everyone]
     assert "Bad: Erinnerung (timer) an notify.alex_handy – " in caplog.text
     result = await diagnostics.async_get_config_entry_diagnostics(hass, room)
-    assert result["runtime"]["owner"] == OWNER
+    assert result["runtime"]["owners"] == [OWNER]  # bis 0.10.0 als Text gespeichert
     assert result["runtime"]["notify_targets"] == ["notify.alex_handy"]
     assert _room_issue(hass, room) is None
 
@@ -2474,3 +2475,47 @@ async def test_owner_missing(
     assert _room_issue(hass, room) is None
     await _advance(hass, freezer, 15)
     assert _targets(notify_calls, "Bad") == [[PHONE], [PHONE]]
+
+
+async def test_several_owners(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Mehrere Besitzer: Geräte je Person bestimmt, zusammen ohne Doppelte; fehlt eine Person,
+    bekommen die übrigen die Nachricht."""
+    _states(hass)
+    alex = _device(hass, "alex_handy")
+    tablet = _device(hass, "alex_tablet")
+    nila = _device(hass, "nila_handy")
+    hass.states.async_set(OWNER, "home", {"device_trackers": [alex, tablet]})
+    hass.states.async_set("person.nila", "home", {"device_trackers": [nila]})
+    hass.states.async_set("person.isabel", "home", {"device_trackers": [alex]})  # geteiltes Gerät
+    _settings(hass, **{CONF_NOTIFY_ENTITIES: [PHONE, "notify.alex_handy"]})
+    owners = [OWNER, "person.nila", "person.isabel", "person.weg"]
+    room = _room(hass, **{CONF_OWNER: owners})
+    await _start(hass, room)
+    assert _room_issue(hass, room).translation_placeholders["entities"] == "person.weg"
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert _targets(notify_calls, "Bad") == [["notify.alex_handy", "notify.nila_handy"]]
+    assert caplog.text.count("kein Gerät mit Benachrichtigung von person.weg") == 1
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, room)
+    assert result["runtime"]["owners"] == owners
+    assert result["runtime"]["entity_states"]["person.nila"] == "home"
+
+
+async def test_owner_form_and_values(hass: HomeAssistant) -> None:
+    """Formular schlägt die Besitzer als Liste vor, auch einen bis 0.10.0 als Text gespeicherten."""
+    for stored, expected in (("person.alex", ["person.alex"]), (["person.alex", "person.nila"], None)):
+        schema = config_flow.room_schema({CONF_OWNER: stored}, with_name=False)
+        (key,) = [key for key in schema.schema if str(key) == CONF_OWNER]
+        assert key.description["suggested_value"] == (expected or stored)
+    schema = config_flow.room_schema({}, with_name=False)
+    (key,) = [key for key in schema.schema if str(key) == CONF_OWNER]
+    assert key.description["suggested_value"] is None
+    assert room_owners(None) == room_owners("") == room_owners([]) == []
+    assert room_owners("person.alex") == ["person.alex"]
+    assert room_owners(("person.alex",)) == ["person.alex"]

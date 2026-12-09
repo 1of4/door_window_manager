@@ -45,8 +45,8 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   auch für CO₂: Was in der Ruhezeit eintritt, kommt an ihrem Ende, wenn der Wert dann noch passt.
 - **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
-  zu ist. Hat ein Raum einen **Besitzer** (Person in Home Assistant), gehen seine Nachrichten nur
-  an dessen Geräte (siehe *Besitzer*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
+  zu ist. Hat ein Raum **Besitzer** (Personen in Home Assistant), gehen seine Nachrichten nur an
+  deren Geräte (siehe *Besitzer*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
   Fenster, Dauer und Temperaturen:
 
   > **Bad**
@@ -104,7 +104,7 @@ tragen danach den neuen Namen.
 |---|---|---|
 | Außentemperatur | Sensor oder Wetter-Entität | – |
 | Regensensor | Binärsensor | – |
-| Benachrichtigen | Notify-Entitäten, jede Erinnerung geht an alle (in einem Raum mit Besitzer nur an dessen Geräte) | – |
+| Benachrichtigen | Notify-Entitäten, jede Erinnerung geht an alle (in einem Raum mit Besitzer nur an die Geräte der Besitzer) | – |
 | Benachrichtigung in Home Assistant | Zusätzlich unter Benachrichtigungen anzeigen | an |
 
 **Raum**
@@ -116,7 +116,7 @@ tragen danach den neuen Namen.
 | Raumtemperatur | Optional, nötig für „Außen kälter als innen“ |
 | Heizung | Optional, nötig für „Heizung läuft“ |
 | CO₂-Sensor | Optional, nötig für die CO₂-Bedingungen |
-| Besitzer | Optional, Person: Die Nachrichten des Raums gehen nur an ihre Geräte (siehe *Besitzer*) |
+| Besitzer | Optional, eine oder mehrere Personen: Die Nachrichten des Raums gehen nur an ihre Geräte (siehe *Besitzer*) |
 
 **Timer**
 
@@ -147,8 +147,9 @@ tragen danach den neuen Namen.
 
 ## Besitzer
 
-Ein Raum kann einen Besitzer haben, eine Person aus *Einstellungen → Personen*. Dann bekommt nur
-sie die Nachrichten dieses Raums aufs Handy:
+Ein Raum kann einen oder mehrere Besitzer haben, Personen aus *Einstellungen → Personen*. Dann
+bekommen nur sie die Nachrichten dieses Raums aufs Handy. Die Geräte werden je Person bestimmt,
+die Nachricht geht an die Geräte aller Besitzer:
 
 1. Geräte der Person sind die Geräte ihrer Tracker (*Geräte verfolgen* an der Person). Die
    Handy-App legt Tracker und Notify-Entität am selben Gerät an, das passt also von selbst.
@@ -157,13 +158,13 @@ sie die Nachrichten dieses Raums aufs Handy:
 3. Steht keins dort, gehen sie an alle Notify-Entitäten ihrer Geräte. So bekommt jemand die
    Nachrichten seines Raums, ohne dass er in den Einstellungen stehen und damit auch alle anderen
    Räume bekommen muss.
-4. Findet sich kein Gerät (Person gelöscht, kein Tracker mit Notify-Entität), gehen die
-   Nachrichten wie ohne Besitzer an alle aus den Einstellungen, damit keine Erinnerung verloren
-   geht. Im Log steht dann einmal eine Warnung; eine gelöschte Person meldet außerdem ein
-   Reparaturhinweis.
+4. Findet sich für eine Person kein Gerät (Person gelöscht, kein Tracker mit Notify-Entität),
+   bekommt sie nichts, im Log steht einmal eine Warnung; eine gelöschte Person meldet außerdem ein
+   Reparaturhinweis. Findet sich bei keinem Besitzer ein Gerät, gehen die Nachrichten wie ohne
+   Besitzer an alle aus den Einstellungen, damit keine Erinnerung verloren geht.
 
 Die Benachrichtigung in Home Assistant und das Ereignis bleiben, wie sie sind. Die Geräte werden
-bei jeder Nachricht neu bestimmt; ändert sich die Person, muss der Raum nicht neu laden. Welche
+bei jeder Nachricht neu bestimmt; ändern sich die Personen, muss der Raum nicht neu laden. Welche
 Geräte gerade gelten, zeigt die Diagnose (`runtime.notify_targets`); das INFO-Log nennt sie bei
 jeder Erinnerung.
 

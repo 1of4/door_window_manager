@@ -147,6 +147,13 @@ def heating_active(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     return state.state == STATE_ON
 
 
+def room_owners(value: Any) -> list[str]:
+    """Besitzer eines Raums als Liste (bis 0.10.0 stand dort eine Person als Text)."""
+    if isinstance(value, str):
+        return [value] if value else []
+    return list(value or [])
+
+
 def person_notify_entities(hass: HomeAssistant, person_id: str) -> list[str]:
     """Benachrichtigungs-Entitäten auf den Geräten einer Person.
 

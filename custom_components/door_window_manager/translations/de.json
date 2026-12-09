@@ -22,7 +22,7 @@
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an dessen Geräte.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an die Geräte der Besitzer.",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
         }
       },
@@ -43,7 +43,7 @@
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
-          "owner": "Person in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App): an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich kein Gerät der Person, gehen sie an alle aus den Einstellungen."
+          "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
         }
       },
       "group": {
@@ -157,7 +157,7 @@
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an dessen Geräte.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an die Geräte der Besitzer.",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
         }
       },
@@ -176,7 +176,7 @@
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
-          "owner": "Person in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App): an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich kein Gerät der Person, gehen sie an alle aus den Einstellungen."
+          "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
         }
       },
       "member": {
@@ -194,7 +194,7 @@
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
-          "owner": "Person in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App): an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich kein Gerät der Person, gehen sie an alle aus den Einstellungen."
+          "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
         }
       },
       "group": {
@@ -339,7 +339,7 @@
     },
     "room_entities_missing": {
       "title": "DoorWindowManager: Entitäten im Raum {room} fehlen",
-      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt, ohne CO₂-Sensor kommen keine CO₂-Nachrichten, ohne Besitzer gehen die Nachrichten an alle aus den Einstellungen. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
+      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt, ohne CO₂-Sensor kommen keine CO₂-Nachrichten, ohne Besitzer gehen die Nachrichten an die übrigen Besitzer bzw. an alle aus den Einstellungen. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
     }
   }
 }

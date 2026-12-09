@@ -34,7 +34,8 @@ CONF_WINDOWS: Final = "windows"
 CONF_ROOM_TEMPERATURE: Final = "room_temperature"
 CONF_HEATING: Final = "heating"
 CONF_CO2: Final = "co2_sensor"
-# Besitzer (Person): Nachrichten aufs Handy gehen nur an seine Geräte
+# Besitzer (Personen, Liste; bis 0.10.0 eine als Text): Nachrichten aufs Handy gehen nur an
+# ihre Geräte
 CONF_OWNER: Final = "owner"
 # Raum: Timer (Minuten)
 CONF_OPEN_MINUTES: Final = "open_minutes"
