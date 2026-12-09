@@ -8,7 +8,7 @@ from homeassistant.const import Platform
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers.start import async_at_started
 
-from .const import CONF_WINDOWS, DOMAIN
+from .const import CO2_NOTIFICATION, CONF_WINDOWS, DOMAIN
 from .room import DATA_SNAPSHOTS, RoomManager, room_store
 from .room_group import GroupManager, async_link_room_device
 from .settings import (
@@ -85,8 +85,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: DoorWindowManagerConfig
         return
     hass.data.get(DATA_SNAPSHOTS, {}).pop(entry.entry_id, None)
     await room_store(hass, entry.entry_id).async_remove()
-    for window in entry.options.get(CONF_WINDOWS, []):
-        persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_{window}")
+    for key in (*entry.options.get(CONF_WINDOWS, []), CO2_NOTIFICATION):
+        persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_{key}")
 
 
 async def _async_settings_updated(

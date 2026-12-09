@@ -3,7 +3,9 @@
 Custom Integration für Home Assistant: erinnert an offene und gekippte Fenster und Türen. Jeder
 Raum wird als eigener Eintrag eingerichtet. Ist ein Fenster länger offen oder gekippt als
 erlaubt, kommt eine Erinnerung, auf Wunsch nur unter Bedingungen (z. B. draußen kälter als
-drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. nachts) schweigt sie.
+drinnen). Bei Regen erinnert die Integration sofort, mit CO₂-Sensor auch, sobald die Luft wieder
+frisch ist, und sie schlägt Lüften vor, wenn die Luft bei geschlossenen Fenstern schlecht wird.
+In einer Ruhezeit (z. B. nachts) schweigt sie.
 
 ## Funktionen
 
@@ -24,11 +26,23 @@ drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. na
 - **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist (oder wird es bei
   Regen geöffnet), kommt sofort eine Erinnerung, unabhängig von Timer und Bedingungen. Jeder
   neue Regen erinnert wieder.
+- **CO₂** (Raum mit CO₂-Sensor, beides einzeln einschaltbar):
+  - *CO₂ gesunken:* Fällt CO₂ bei offenem Fenster unter den unteren Wert (Voreinstellung
+    600 ppm), kommt sofort eine Erinnerung, ohne auf den Timer zu warten, wenn die übrigen
+    Bedingungen erfüllt sind (sonst, sobald sie es sind). Einmal je Öffnen. War CO₂ beim Öffnen
+    schon darunter, erst nachdem er wieder gestiegen und erneut gefallen ist. Der Timer läuft
+    unabhängig davon weiter.
+  - *CO₂ hoch:* Steigt CO₂ über den oberen Wert (Voreinstellung 1200 ppm), während alle Fenster
+    des Raums zu sind, kommt einmal ein Vorschlag zum Lüften. Erneut erst, wenn CO₂ wieder
+    100 ppm unter dem oberen Wert lag (das passiert beim Lüften); ein kurz geöffnetes Fenster,
+    nach dem CO₂ hoch bleibt, löst keinen zweiten Vorschlag aus. Die Benachrichtigung in Home
+    Assistant verschwindet, sobald CO₂ so weit gesunken ist.
 - **Ruhezeit** (pro Raum, z. B. 22:00–06:00, auch über Mitternacht): In ihr kommt keine
   Erinnerung. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist
   und die Bedingungen erfüllt sind; regnet es dann noch, auch die Regen-Erinnerung. Timer und
   Wiederholungen laufen in der Ruhezeit weiter. Mit **„Regen auch in der Ruhezeit“** kommt die
-  Regen-Erinnerung trotzdem sofort; alle anderen warten weiter bis zum Ende der Ruhezeit.
+  Regen-Erinnerung trotzdem sofort; alle anderen warten weiter bis zum Ende der Ruhezeit. Das gilt
+  auch für CO₂: Was in der Ruhezeit eintritt, kommt an ihrem Ende, wenn der Wert dann noch passt.
 - **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
   zu ist. Die Texte sind übersetzt (Deutsch, Englisch) und nennen Fenster, Dauer und Temperaturen:
@@ -36,13 +50,16 @@ drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. na
   > **Bad**
   > Fenster Bad ist seit 30 min gekippt. Draußen 4,5 °C, drinnen 21,0 °C.
 
+  > **Büro**
+  > CO₂ bei 1250 ppm, alle Fenster zu: Bitte lüften. Draußen 4,5 °C, drinnen 21,0 °C.
+
 - **Ereignis** `door_window_manager_reminder` bei jeder Erinnerung, für eigene Automationen.
 - **Überwachung pro Raum** ein- und ausschaltbar. Wieder eingeschaltet, kommen überfällige
   Erinnerungen sofort.
 - **Gruppen:** mehrere Räume mit gemeinsamen Timern und Bedingungen (z. B. ein Stockwerk), mit
   eigenem Schalter „Überwachung“ und zusammengefassten Entitäten.
 - **Reparaturhinweis**, wenn eine eingetragene Entität (Fenster, Raumtemperatur, Heizung,
-  Außentemperatur, Regensensor, Benachrichtigungsziel) nicht mehr existiert, und
+  CO₂-Sensor, Außentemperatur, Regensensor, Benachrichtigungsziel) nicht mehr existiert, und
   **Diagnose-Download** für die Fehlersuche (siehe *Fehlersuche*).
 
 ## Unterstützte Sensoren
@@ -54,6 +71,7 @@ drinnen). Bei Regen erinnert die Integration sofort. In einer Ruhezeit (z. B. na
 | Außentemperatur | Temperatursensor oder Wetter-Entität (`temperature`) |
 | Heizung | Thermostat: `hvac_action` = `heating`; meldet es keine `hvac_action`, zählt die Betriebsart `heat`, `heat_cool` oder `auto`. Binärsensor, Schalter oder `input_boolean`: `on` = heizt. |
 | Regen | Binärsensor, `on` = Regen |
+| CO₂ | Sensor mit Geräteklasse `carbon_dioxide` (ppm) |
 | Benachrichtigung | Notify-Entitäten (`notify.*`) über `notify.send_message` |
 
 ## Installation
@@ -92,6 +110,7 @@ tragen danach den neuen Namen.
 | Fenster und Türen | Ein oder mehrere; jedes hat seinen eigenen Timer. Die Nachricht nennt den Anzeigenamen der Entität. |
 | Raumtemperatur | Optional, nötig für „Außen kälter als innen“ |
 | Heizung | Optional, nötig für „Heizung läuft“ |
+| CO₂-Sensor | Optional, nötig für die CO₂-Bedingungen |
 
 **Timer**
 
@@ -111,6 +130,10 @@ tragen danach den neuen Namen.
 | Grenzwert außen | °C | 12,0 |
 | Heizung läuft | Heizung des Raums heizt gerade | aus |
 | Bei Regen sofort erinnern | siehe *Funktionen* | aus |
+| CO₂ gesunken: sofort erinnern | siehe *Funktionen*; braucht einen CO₂-Sensor | aus |
+| CO₂ unter | unterer Wert in ppm | 600 |
+| CO₂ hoch: Lüften vorschlagen | siehe *Funktionen*; braucht einen CO₂-Sensor | aus |
+| CO₂ über | oberer Wert in ppm, muss über dem unteren liegen | 1200 |
 | Ruhezeit | keine Erinnerungen in der folgenden Zeit, siehe *Funktionen* | aus |
 | Ruhezeit von | Uhrzeit | 22:00 |
 | Ruhezeit bis | Uhrzeit; vor dem Beginn = über Mitternacht | 06:00 |
@@ -121,12 +144,13 @@ tragen danach den neuen Namen.
 Eine Gruppe ist ein eigener Eintrag (*Integration hinzufügen → DoorWindowManager → Gruppe*):
 Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
 
-- Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur und
-  Heizung bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
+- Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur, Heizung
+  und CO₂-Sensor bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
 - *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster und Entitäten. Seine eigenen
   Timer und Bedingungen bleiben gespeichert und gelten wieder, wenn er die Gruppe verlässt.
 - Schaltet die Gruppe „Außen kälter als innen“ oder „Heizung läuft“ ein, braucht jeder ihrer
-  Räume eine Raumtemperatur bzw. Heizung.
+  Räume eine Raumtemperatur bzw. Heizung. Für die CO₂-Bedingungen genügt ein Raum mit
+  CO₂-Sensor; Räume ohne bekommen keine CO₂-Nachrichten.
 - Erinnert wird nur, wenn die Überwachung des Raums **und** die der Gruppe an sind. Wieder
   eingeschaltet, kommen überfällige Erinnerungen sofort.
 - Wird eine Gruppe angelegt, geändert oder gelöscht, laden die betroffenen Räume neu. Ihr Stand
@@ -140,7 +164,7 @@ Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
 
 | Entität | Beschreibung |
 |---|---|
-| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). Attribut `monitoring`: ob der Raum gerade erinnert (eigene Überwachung und die seiner Gruppe an). |
+| `binary_sensor.<raum>_erinnerung` | An, solange an ein offenes Fenster des Raums erinnert wurde. Attribut `windows`: diese Fenster. Attribut `reasons`: je Fenster der Grund der letzten Erinnerung (siehe *Grund einer Erinnerung*). Attribut `monitoring`: ob der Raum gerade erinnert (eigene Überwachung und die seiner Gruppe an). Attribut `ventilate`: `[<Raum>]`, solange der Vorschlag zum Lüften gilt (CO₂ noch nicht wieder gesunken), sonst `[]`. |
 | `sensor.<raum>_nachste_erinnerung` | Zeitpunkt der nächsten geplanten Erinnerung. Leer, wenn nichts geplant ist oder eine fällige Erinnerung auf ihre Bedingungen wartet. Attribut `open_windows`: je offenem Fenster `state` (`open`/`tilted`), `since` (offen seit), `due` (nächste Erinnerung; in der Vergangenheit = wartet auf die Bedingungen, leer = keine Wiederholung; fällt sie in die Ruhezeit, deren Ende), `quiet` (`true`, wenn `due` wegen der Ruhezeit verschoben ist) und `reminders` (Zahl der Erinnerungen per Timer). |
 | `switch.<raum>_uberwachung` | Erinnerungen für den Raum ein/aus (bleibt nach einem Neustart erhalten) |
 
@@ -148,13 +172,13 @@ Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
 
 | Entität | Beschreibung |
 |---|---|
-| `binary_sensor.<gruppe>_erinnerung` | An, sobald einer ihrer Räume erinnert hat. Attribute `windows` und `reasons` aller Räume, `monitoring` = Überwachung der Gruppe. |
+| `binary_sensor.<gruppe>_erinnerung` | An, sobald einer ihrer Räume erinnert hat. Attribute `windows`, `reasons` und `ventilate` aller Räume, `monitoring` = Überwachung der Gruppe. |
 | `sensor.<gruppe>_nachste_erinnerung` | Früheste nächste Erinnerung ihrer Räume; Attribut `open_windows` aller Räume |
 | `switch.<gruppe>_uberwachung` | Erinnerungen für alle Räume der Gruppe ein/aus, zusätzlich zu den Schaltern der Räume (bleibt nach einem Neustart erhalten) |
 
 ## Ereignis
 
-Bei jeder Erinnerung feuert `door_window_manager_reminder` mit:
+Bei jeder Erinnerung und jedem Vorschlag zum Lüften feuert `door_window_manager_reminder` mit:
 
 | Feld | Inhalt |
 |---|---|
@@ -162,9 +186,13 @@ Bei jeder Erinnerung feuert `door_window_manager_reminder` mit:
 | `window`, `window_name` | Entität und Anzeigename des Fensters |
 | `state` | `open` oder `tilted` |
 | `minutes` | Minuten seit dem Öffnen |
-| `reason` | `timer` oder `rain` |
+| `reason` | `timer`, `rain`, `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
 | `reason_text` | Grund als Text in der Sprache von Home Assistant (siehe *Grund einer Erinnerung*) |
 | `count` | Erinnerungen per Timer seit dem Öffnen |
+| `co2` | Nur bei `co2_low` und `co2_high`: CO₂ in ppm |
+
+Beim Vorschlag zum Lüften (`co2_high`) betrifft die Nachricht kein einzelnes Fenster:
+`window`, `window_name`, `state`, `minutes` und `count` sind dann leer (`null`).
 
 Beispiel: Bei Regen zusätzlich eine Durchsage machen.
 
@@ -201,6 +229,8 @@ im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt ku
 | Keine Bedingungen eingeschaltet | länger als 30 min gekippt; keine Bedingungen |
 | Regen | es regnet, unabhängig von Timer und Bedingungen |
 | Regen in der Ruhezeit | es regnet, unabhängig von Timer, Bedingungen und Ruhezeit |
+| CO₂ gesunken | CO₂ unter 600 ppm (580 ppm); außen kälter als innen (…) |
+| Lüften | CO₂ über 1200 ppm (1250 ppm), alle Fenster zu |
 
 Im Log steht jede Erinnerung auf INFO mit Nachricht und Grund. Damit sie erscheint:
 
@@ -213,7 +243,7 @@ logger:
 ## So arbeitet die Integration
 
 - Sie fragt nichts ab, sondern reagiert auf Zustandsänderungen der Fenster, Temperaturen,
-  Heizung und des Regensensors und auf ihre eigenen Termine.
+  Heizung, des Regensensors und des CO₂-Sensors und auf ihre eigenen Termine.
 - Hat ein Fenstersensor keinen Wert (`unavailable`, `unknown`), bleibt die letzte bekannte
   Stellung samt Timer. Ausfall und Rückkehr stehen je einmal im Log (INFO).
 - Wird ein Raum neu geladen (nach *Konfigurieren* oder wenn sich die Einstellungen ändern),
@@ -227,6 +257,8 @@ logger:
   meldet (oder noch keinen Wert hat) und Home Assistant höchstens 15 min aus war. Meldet sich ein
   Sensor erst nach dem Start, wird sein Stand übernommen, sobald er sich meldet. Sonst gilt ein
   offenes Fenster als offen seit dem Start. Der Stand im Log (INFO): „… nach Neustart übernommen“.
+  Auch ein schon verschickter Vorschlag zum Lüften wird gespeichert und kommt nach dem Neuladen
+  oder Neustart nicht noch einmal.
 - Erinnerungen, die während des Starts fällig werden, kommen erst, wenn Home Assistant vollständig
   gestartet ist, damit die Benachrichtigungsziele (z. B. Handys) schon bereitstehen.
 
@@ -247,6 +279,7 @@ logger:
 | Keine Nachricht auf dem Handy, aber `binary_sensor.<raum>_erinnerung` ist an | Benachrichtigungsziele in den Einstellungen prüfen. Schlägt das Senden fehl, steht eine Warnung „Nachricht an … nicht gesendet“ im Log. |
 | Reparaturhinweis „Entitäten … fehlen“ | Eine eingetragene Entität gibt es nicht mehr (umbenannt oder gelöscht). Unter *Konfigurieren* ersetzen oder entfernen; der Hinweis verschwindet dann von selbst. |
 | Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus oder ist abgestürzt (siehe *Bekannte Einschränkungen*). |
+| Keine CO₂-Nachricht | Hat der Raum einen CO₂-Sensor (in einer Gruppe: der Raum selbst)? Diagnose: `effective_settings.co2_low`/`co2_high` leer = aus. „CO₂ gesunken“ kommt nur einmal je Öffnen und nur nach einem Unterschreiten; „Lüften“ nur bei geschlossenen Fenstern und erneut erst, wenn CO₂ wieder 100 ppm unter dem oberen Wert lag (`co2_suggested` in der Diagnose). |
 | Bedingung gilt immer als erfüllt | Der Sensor hat keinen Wert; der Grund der Erinnerung sagt dann „kein Wert, gilt als erfüllt“. |
 | Raum stimmt nicht mit der Gruppe überein | Timer und Bedingungen kommen von der Gruppe; die Geräteseite des Raums zeigt „Verbunden über *Gruppe*“. |
 

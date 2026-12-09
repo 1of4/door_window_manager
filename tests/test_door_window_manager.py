@@ -4,7 +4,7 @@ from datetime import datetime, time, timedelta
 import json
 import logging
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
@@ -35,8 +35,13 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.door_window_manager import config_flow, diagnostics
 from custom_components.door_window_manager.const import (
+    CONF_CO2,
+    CONF_CO2_HIGH,
+    CONF_CO2_LOW,
     CONF_COLDER_MARGIN,
     CONF_COND_BELOW,
+    CONF_COND_CO2_HIGH,
+    CONF_COND_CO2_LOW,
     CONF_COND_COLDER,
     CONF_COND_HEATING,
     CONF_COND_QUIET,
@@ -65,6 +70,8 @@ from custom_components.door_window_manager.const import (
     ENTRY_TYPE_SETTINGS,
     EVENT_REMINDER,
     GROUP_KEYS,
+    REASON_CO2_HIGH,
+    REASON_CO2_LOW,
     REASON_RAIN,
     REASON_TIMER,
     SETTINGS_TITLE,
@@ -79,6 +86,7 @@ from custom_components.door_window_manager.settings import (
     DATA_GROUP_ENABLED,
     heating_active,
     is_raining,
+    read_number,
     read_temperature,
 )
 
@@ -89,6 +97,7 @@ INDOOR = "sensor.bad_temperatur"
 RAIN = "binary_sensor.regen"
 HEATING = "climate.bad"
 PHONE = "notify.handy"
+CO2 = "sensor.bad_co2"
 
 REMINDER = "binary_sensor.bad_reminder"
 NEXT = "sensor.bad_next_reminder"
@@ -593,6 +602,236 @@ async def test_quiet_time_invalid(hass: HomeAssistant) -> None:
 
 
 # ----------------------------------------------------------------------
+# CO₂
+# ----------------------------------------------------------------------
+
+
+async def test_co2_low_reminds_once_per_opening(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """CO₂ fällt bei offenem Fenster unter den unteren Wert: sofort erinnern, einmal je Öffnen.
+
+    War er beim Öffnen schon darunter, erst nach einem erneuten Anstieg. Der Timer läuft weiter.
+    """
+    _states(hass)
+    hass.states.async_set(CO2, "800")
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_CO2: CO2, CONF_COND_CO2_LOW: True}))
+    events = async_capture_events(hass, EVENT_REMINDER)
+
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 3)
+    await _set(hass, CO2, "unavailable")
+    await _set(hass, CO2, "590")
+    assert len(notify_calls) == 1
+    assert notify_calls[0].data["message"] == (
+        "Fenster Bad is open and CO₂ is down to 590 ppm: the air is fresh, the window can be "
+        "closed. Outside 5.0 °C, inside 21.0 °C."
+    )
+    reason = "CO₂ below 600 ppm (590 ppm); no conditions"
+    assert events[0].data == {
+        "entry_id": events[0].data["entry_id"],
+        "room": "Bad",
+        "window": WINDOW,
+        "window_name": "Fenster Bad",
+        "state": "open",
+        "minutes": 3,
+        "reason": REASON_CO2_LOW,
+        "reason_text": reason,
+        "count": 0,
+        "co2": 590,
+    }
+    assert hass.states.get(REMINDER).state == "on"
+    assert hass.states.get(REMINDER).attributes["reasons"] == {WINDOW: reason}
+
+    # Nur einmal je Öffnen; der Timer erinnert unabhängig davon
+    await _set(hass, CO2, "650")
+    await _set(hass, CO2, "580")
+    assert len(notify_calls) == 1
+    await _advance(hass, freezer, 7)
+    assert len(notify_calls) == 2
+    assert events[1].data["reason"] == REASON_TIMER
+
+    # Beim Öffnen schon darunter: erst nach einem erneuten Anstieg
+    await _set(hass, WINDOW, "closed")
+    assert hass.states.get(REMINDER).state == "off"
+    await _set(hass, WINDOW, "tilted")
+    await _set(hass, CO2, "570")
+    assert len(notify_calls) == 2
+    await _set(hass, CO2, "600")
+    await _set(hass, CO2, "599")
+    assert len(notify_calls) == 3
+    assert (events[2].data["reason"], events[2].data["state"]) == (REASON_CO2_LOW, "tilted")
+
+
+async def test_co2_low_waits_for_conditions(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Unter dem unteren Wert, aber Bedingungen nicht erfüllt: Erinnerung, sobald sie es sind."""
+    _states(hass, outdoor="22", indoor="21")
+    hass.states.async_set(CO2, "800")
+    _settings(hass)
+    await _start(
+        hass, _room(hass, **{CONF_CO2: CO2, CONF_COND_CO2_LOW: True, CONF_COND_COLDER: True})
+    )
+
+    await _set(hass, WINDOW, "open")
+    await _set(hass, CO2, "590")
+    assert not notify_calls
+    await _set(hass, OUTDOOR, "19")
+    assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
+        "CO₂ below 600 ppm (590 ppm); colder outside than inside (19.0 °C ≤ 21.0 °C − 1.0 °C)"
+    )
+
+
+async def test_co2_high_suggests_airing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """CO₂ über dem oberen Wert und alle Fenster zu: einmal Lüften vorschlagen.
+
+    Erneut erst, wenn CO₂ 100 ppm unter den oberen Wert gefallen ist. Die Gruppe gibt die
+    Bedingung vor; ein Raum ohne CO₂-Sensor bleibt außen vor.
+    """
+    _states(hass)
+    hass.states.async_set(CO2, "1100")
+    hass.states.async_set("binary_sensor.kueche", "off")
+    _settings(hass, **{CONF_PERSISTENT: True})
+    bad = _room(hass, **{CONF_CO2: CO2, CONF_WINDOWS: [WINDOW, DOOR]})
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: ["binary_sensor.kueche"]})
+    _group(hass, [bad, kueche], **{CONF_COND_CO2_HIGH: True})
+    events = async_capture_events(hass, EVENT_REMINDER)
+    notification_id = f"{DOMAIN}_{bad.entry_id}_co2"
+
+    with patch("custom_components.door_window_manager.room.persistent_notification") as pn:
+        await _start(hass, bad)
+        assert (bad.runtime_data.co2_high, kueche.runtime_data.co2_high) == (1200, None)
+        assert bad.runtime_data.co2_low is None
+
+        await _set(hass, CO2, "1250")
+        assert notify_calls[0].data == {
+            "entity_id": [PHONE],
+            "title": "Bad",
+            "message": (
+                "CO₂ is at 1250 ppm with all windows closed: time to air the room. "
+                "Outside 5.0 °C, inside 21.0 °C."
+            ),
+        }
+        assert events[0].data == {
+            "entry_id": bad.entry_id,
+            "room": "Bad",
+            "window": None,
+            "window_name": None,
+            "state": None,
+            "minutes": None,
+            "reason": REASON_CO2_HIGH,
+            "reason_text": "CO₂ above 1200 ppm (1250 ppm), all windows closed",
+            "count": None,
+            "co2": 1250,
+        }
+        assert pn.async_create.call_args.args[2:] == ("Bad", notification_id)
+        assert hass.states.get(REMINDER).state == "off"
+        assert hass.states.get(REMINDER).attributes["ventilate"] == ["Bad"]
+        assert hass.states.get(GROUP_REMINDER).attributes["ventilate"] == ["Bad"]
+
+        # Weiter hoch, kurz gelüftet, Sensor ohne Wert: kein zweiter Vorschlag
+        await _set(hass, CO2, "1400")
+        await _set(hass, DOOR, "on")
+        await _set(hass, CO2, "1150")
+        await _set(hass, DOOR, "off")
+        await _set(hass, CO2, "unavailable")
+        await _set(hass, CO2, "1300")
+        assert len(notify_calls) == 1
+        assert call(hass, notification_id) not in pn.async_dismiss.call_args_list
+        runtime = (await diagnostics.async_get_config_entry_diagnostics(hass, bad))["runtime"]
+        assert (runtime["co2"], runtime["co2_suggested"]) == (1300.0, True)
+        assert runtime["effective_settings"]["co2_high"] == 1200
+        assert runtime["effective_settings"]["co2_low"] is None
+        assert runtime["windows"][DOOR]["co2_armed"] is False
+
+        # Gesunken: Hinweis weg; beim nächsten Anstieg erst, wenn alle Fenster zu sind
+        await _set(hass, CO2, "1099")
+        pn.async_dismiss.assert_called_with(hass, notification_id)
+        assert hass.states.get(REMINDER).attributes["ventilate"] == []
+        assert hass.states.get(GROUP_REMINDER).attributes["ventilate"] == []
+        await _set(hass, WINDOW, "tilted")
+        await _set(hass, CO2, "1250")
+        assert len(notify_calls) == 1
+        await _set(hass, WINDOW, "closed")
+        assert len(notify_calls) == 2
+        assert events[1].data["reason"] == REASON_CO2_HIGH
+
+
+async def test_co2_quiet_time(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """In der Ruhezeit keine CO₂-Nachricht; an ihrem Ende, wenn der Wert noch passt."""
+    _states(hass)
+    hass.states.async_set(CO2, "1300")
+    _settings(hass)
+    options = {CONF_CO2: CO2, CONF_COND_CO2_LOW: True, CONF_COND_CO2_HIGH: True}
+    await _start(hass, _room(hass, **options, **_quiet("22:00:00", "06:00:00")))
+    events = async_capture_events(hass, EVENT_REMINDER)
+    assert notify_calls == []  # 00:00 Ortszeit, alle Fenster zu, CO₂ hoch
+
+    await _advance(hass, freezer, 360)  # 06:00
+    assert [e.data["reason"] for e in events] == [REASON_CO2_HIGH]
+
+    await _advance(hass, freezer, 960)  # 22:00
+    await _set(hass, WINDOW, "open")
+    await _set(hass, CO2, "590")
+    assert len(events) == 1
+    await _advance(hass, freezer, 480)  # 06:00: CO₂ und Timer
+    assert [e.data["reason"] for e in events] == [REASON_CO2_HIGH, REASON_CO2_LOW, REASON_TIMER]
+
+
+async def test_co2_state_survives_restart(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls, hass_storage: dict
+) -> None:
+    """Neustart: Vorschlag zum Lüften und CO₂-Stand der Fenster bleiben.
+
+    Wird „Lüften vorschlagen“ ausgeschaltet, verschwindet sein Hinweis in HA.
+    """
+    _states(hass)
+    hass.states.async_set(CO2, "1300")
+    _settings(hass)
+    room = _room(
+        hass,
+        **{
+            CONF_CO2: CO2,
+            CONF_COND_CO2_LOW: True,
+            CONF_COND_CO2_HIGH: True,
+            CONF_WINDOWS: [WINDOW, DOOR],
+        },
+    )
+    await _start(hass, room)
+    assert len(notify_calls) == 1  # Lüften
+
+    await _restart(hass, freezer, room, 2)
+    assert _stored(hass_storage, room)["co2_suggested"] is True
+    await _start(hass, room)
+    assert len(notify_calls) == 1
+    assert hass.states.get(REMINDER).attributes["ventilate"] == ["Bad"]
+
+    with patch("custom_components.door_window_manager.room.persistent_notification") as pn:
+        hass.config_entries.async_update_entry(
+            room, options={**room.options, CONF_COND_CO2_HIGH: False}
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+        pn.async_dismiss.assert_called_once_with(hass, f"{DOMAIN}_{room.entry_id}_co2")
+    assert hass.states.get(REMINDER).attributes["ventilate"] == []
+
+    # Offen bei hohem CO₂, während HA aus ist gesunken: die Erinnerung kommt nach dem Start
+    await _set(hass, DOOR, "on")
+    await _restart(hass, freezer, room, 2)
+    assert _stored(hass_storage, room)["windows"][DOOR]["co2_armed"] is True
+    hass.states.async_set(CO2, "590")
+    await _start(hass, room)
+    assert len(notify_calls) == 2
+    assert "CO₂ is down to 590 ppm" in notify_calls[1].data["message"]
+
+
+# ----------------------------------------------------------------------
 # Schalter, Benachrichtigungen, Texte
 # ----------------------------------------------------------------------
 
@@ -647,7 +886,10 @@ async def test_persistent_notification(hass: HomeAssistant, freezer: FrozenDateT
 
     with patch("custom_components.door_window_manager.persistent_notification") as pn:
         assert await hass.config_entries.async_remove(room.entry_id)
-        pn.async_dismiss.assert_called_once_with(hass, notification_id)
+        assert pn.async_dismiss.call_args_list == [
+            call(hass, notification_id),
+            call(hass, f"{DOMAIN}_{room.entry_id}_co2"),
+        ]
 
 
 async def test_german_texts(
@@ -1035,7 +1277,10 @@ async def test_state_saved_on_change_and_at_stop(
         "reminded_at": None,
         "rain_reminded": False,
         "reason": None,
+        "co2_armed": False,
+        "co2_reminded": False,
     }
+    assert stored["co2_suggested"] is False
 
     await _advance(hass, freezer, 14)
     hass.set_state(CoreState.stopping)
@@ -1323,6 +1568,10 @@ async def test_read_temperature(hass: HomeAssistant) -> None:
     assert read_temperature(hass, "sensor.kaputt") is None
     assert read_temperature(hass, "sensor.fehlt") is None
     assert read_temperature(hass, None) is None
+    assert read_number(hass, "sensor.t") == 19.5
+    assert read_number(hass, "sensor.kaputt") is None
+    assert read_number(hass, "sensor.fehlt") is None
+    assert read_number(hass, None) is None
 
 
 async def test_is_raining(hass: HomeAssistant) -> None:
@@ -1670,6 +1919,84 @@ async def test_options_flow_member(hass: HomeAssistant) -> None:
     assert bad.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=5)
 
 
+async def test_flow_co2(hass: HomeAssistant) -> None:
+    """CO₂-Bedingungen brauchen einen CO₂-Sensor (in einer Gruppe: in mindestens einem Raum)."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    await _start(hass, bad)
+
+    async def conditions(entry: MockConfigEntry, room: dict) -> dict:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], room)
+        return await hass.config_entries.options.async_configure(result["flow_id"], {})
+
+    result = await conditions(bad, {CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_COND_CO2_LOW: True, CONF_COND_CO2_HIGH: True}
+    )
+    assert result["errors"] == {
+        CONF_COND_CO2_LOW: "co2_missing",
+        CONF_COND_CO2_HIGH: "co2_missing",
+    }
+
+    result = await conditions(bad, {CONF_WINDOWS: [WINDOW], CONF_CO2: CO2})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_COND_CO2_LOW: True, CONF_CO2_LOW: 1200, CONF_COND_CO2_HIGH: True},
+    )
+    assert result["errors"] == {CONF_CO2_HIGH: "co2_order"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_COND_CO2_LOW: True,
+            CONF_CO2_LOW: 550.0,
+            CONF_COND_CO2_HIGH: True,
+            CONF_CO2_HIGH: 1300.0,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert bad.options[CONF_CO2] == CO2
+    assert (bad.options[CONF_CO2_LOW], bad.options[CONF_CO2_HIGH]) == (550, 1300)
+    assert isinstance(bad.options[CONF_CO2_LOW], int)
+    assert (bad.runtime_data.co2_low, bad.runtime_data.co2_high) == (550, 1300)
+
+    # Gruppe: mindestens ein Raum mit CO₂-Sensor
+    result = await _menu(hass, "group")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Erdgeschoss", CONF_MEMBERS: [kueche.entry_id]}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_COND_CO2_HIGH: True}
+    )
+    assert result["errors"] == {CONF_COND_CO2_HIGH: "member_co2_missing"}
+
+    result = await _menu(hass, "group")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_NAME: "Obergeschoss", CONF_MEMBERS: [bad.entry_id, kueche.entry_id]}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_COND_CO2_HIGH: True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert (bad.runtime_data.co2_low, bad.runtime_data.co2_high) == (None, 1200)
+    assert kueche.runtime_data.co2_high is None
+
+    # Raum ohne CO₂-Sensor in dieser Gruppe: kein Fehler, er bekommt nur keine CO₂-Nachrichten
+    result = await hass.config_entries.options.async_init(kueche.entry_id)
+    assert result["step_id"] == "member"
+    assert CONF_CO2 in {str(key) for key in result["data_schema"].schema}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_WINDOWS: [DOOR]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 async def test_translations_complete(hass: HomeAssistant) -> None:
     """Jedes Feld hat in jeder Sprache Text und Beschreibung; Menü, Fehler, Abbrüche,
     Entitäten und Nachrichten sind vollständig."""
@@ -1686,6 +2013,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
         "member_in_other_group",
         "member_room_temperature_missing",
         "member_heating_missing",
+        "member_co2_missing",
     }
     errors = {
         "windows_missing",
@@ -1694,6 +2022,8 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
         "heating_missing",
         "rain_missing",
         "quiet_empty",
+        "co2_missing",
+        "co2_order",
     }
     files = sorted((Path(config_flow.__file__).parent / "translations").glob("*.json"))
     assert files
@@ -1730,6 +2060,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
         assert "{room}" in issues["room_entities_missing"]["description"], file.name
         entity = strings["entity"]
         assert entity["binary_sensor"]["reminder"]["name"], file.name
+        assert entity["binary_sensor"]["reminder"]["state_attributes"]["ventilate"]["name"]
         assert entity["sensor"]["next_reminder"]["name"], file.name
         assert entity["switch"]["monitoring"]["name"], file.name
         assert set(strings["notification"]) == {
@@ -1746,6 +2077,10 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "reason_quiet",
             "reason_rain",
             "reason_rain_quiet",
+            "reason_co2_low",
+            "reason_co2_high",
+            "co2_low",
+            "co2_high",
             "cond_none",
             "cond_colder",
             "cond_colder_unknown",
@@ -1823,22 +2158,29 @@ async def test_repair_issues_missing_entities(hass: HomeAssistant) -> None:
     _states(hass)
     hass.states.async_set(PHONE, "unknown")
     settings = _settings(hass, **{CONF_NOTIFY_ENTITIES: [PHONE, "notify.weg"]})
-    room = _room(hass, **{CONF_WINDOWS: [WINDOW, "sensor.weg"], CONF_HEATING: "climate.weg"})
+    room = _room(
+        hass,
+        **{CONF_WINDOWS: [WINDOW, "sensor.weg"], CONF_HEATING: "climate.weg", CONF_CO2: "sensor.co2_weg"},
+    )
     await _start(hass, room)
     issues = ir.async_get(hass)
     room_issue_id = f"room_entities_missing_{room.entry_id}"
 
     issue = issues.async_get_issue(DOMAIN, room_issue_id)
     assert issue.translation_key == "room_entities_missing"
-    assert issue.translation_placeholders == {"room": "Bad", "entities": "sensor.weg, climate.weg"}
+    assert issue.translation_placeholders == {
+        "room": "Bad",
+        "entities": "sensor.weg, climate.weg, sensor.co2_weg",
+    }
     issue = issues.async_get_issue(DOMAIN, "settings_entities_missing")
     assert issue.translation_placeholders == {"entities": "notify.weg"}
 
     # Fenster taucht auf, Heizung steht nur im Register (z. B. Integration nicht geladen)
     await _set(hass, "sensor.weg", "closed")
     issue = issues.async_get_issue(DOMAIN, room_issue_id)
-    assert issue.translation_placeholders["entities"] == "climate.weg"
+    assert issue.translation_placeholders["entities"] == "climate.weg, sensor.co2_weg"
     er.async_get(hass).async_get_or_create("climate", "test", "weg", suggested_object_id="weg")
+    er.async_get(hass).async_get_or_create("sensor", "test", "co2", suggested_object_id="co2_weg")
     await _set(hass, WINDOW, "open")
     assert issues.async_get_issue(DOMAIN, room_issue_id) is None
 

@@ -33,6 +33,7 @@ DEFAULT_SETTINGS: Final[dict[str, Any]] = {
 CONF_WINDOWS: Final = "windows"
 CONF_ROOM_TEMPERATURE: Final = "room_temperature"
 CONF_HEATING: Final = "heating"
+CONF_CO2: Final = "co2_sensor"
 # Raum: Timer (Minuten)
 CONF_OPEN_MINUTES: Final = "open_minutes"
 CONF_TILTED_MINUTES: Final = "tilted_minutes"
@@ -44,6 +45,13 @@ CONF_COND_BELOW: Final = "cond_below"
 CONF_OUTDOOR_THRESHOLD: Final = "outdoor_threshold"
 CONF_COND_HEATING: Final = "cond_heating"
 CONF_COND_RAIN: Final = "cond_rain"
+# CO₂ in ppm: fällt er bei offenem Fenster unter den unteren Wert, sofort erinnern (wenn die
+# übrigen Bedingungen erfüllt sind); steigt er bei geschlossenen Fenstern über den oberen,
+# Lüften vorschlagen
+CONF_COND_CO2_LOW: Final = "cond_co2_low"
+CONF_CO2_LOW: Final = "co2_low"
+CONF_COND_CO2_HIGH: Final = "cond_co2_high"
+CONF_CO2_HIGH: Final = "co2_high"
 # Ruhezeit: keine Erinnerungen (auch nicht bei Regen), Fälliges kommt an ihrem Ende
 CONF_COND_QUIET: Final = "cond_quiet"
 CONF_QUIET_START: Final = "quiet_start"  # Uhrzeit „HH:MM:SS“
@@ -51,7 +59,7 @@ CONF_QUIET_END: Final = "quiet_end"
 # Regen-Erinnerung auch in der Ruhezeit (Timer-Erinnerungen bleiben zurückgehalten)
 CONF_QUIET_RAIN: Final = "quiet_rain"
 
-ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING)
+ROOM_ENTITY_KEYS: Final = (CONF_ROOM_TEMPERATURE, CONF_HEATING, CONF_CO2)
 TIMER_KEYS: Final = (CONF_OPEN_MINUTES, CONF_TILTED_MINUTES, CONF_REPEAT_MINUTES)
 CONDITION_KEYS: Final = (
     CONF_COND_COLDER,
@@ -60,6 +68,10 @@ CONDITION_KEYS: Final = (
     CONF_OUTDOOR_THRESHOLD,
     CONF_COND_HEATING,
     CONF_COND_RAIN,
+    CONF_COND_CO2_LOW,
+    CONF_CO2_LOW,
+    CONF_COND_CO2_HIGH,
+    CONF_CO2_HIGH,
     CONF_COND_QUIET,
     CONF_QUIET_START,
     CONF_QUIET_END,
@@ -81,6 +93,10 @@ DEFAULT_ROOM: Final[dict[str, Any]] = {
     CONF_OUTDOOR_THRESHOLD: 12.0,
     CONF_COND_HEATING: False,
     CONF_COND_RAIN: False,
+    CONF_COND_CO2_LOW: False,
+    CONF_CO2_LOW: 600,
+    CONF_COND_CO2_HIGH: False,
+    CONF_CO2_HIGH: 1200,
     CONF_COND_QUIET: False,
     CONF_QUIET_START: "22:00:00",
     CONF_QUIET_END: "06:00:00",
@@ -95,6 +111,12 @@ WINDOW_TILTED: Final = "tilted"
 EVENT_REMINDER: Final = f"{DOMAIN}_reminder"
 REASON_TIMER: Final = "timer"
 REASON_RAIN: Final = "rain"
+REASON_CO2_LOW: Final = "co2_low"  # Fenster offen, CO₂ unter den unteren Wert gefallen
+REASON_CO2_HIGH: Final = "co2_high"  # Fenster zu, CO₂ über dem oberen Wert: lüften
+# Lüften wird erst wieder vorgeschlagen, wenn CO₂ so weit (ppm) unter den oberen Wert gefallen ist
+CO2_HYSTERESIS: Final = 100
+# Benachrichtigung in HA zum Lüften: f"{DOMAIN}_{Eintrags-ID}_{CO2_NOTIFICATION}"
+CO2_NOTIFICATION: Final = "co2"
 
 # Ein Raum hat sich geändert (Argument: Eintrags-ID); seine Gruppe aktualisiert ihre Entitäten
 SIGNAL_ROOM_UPDATED: Final = f"{DOMAIN}_room_updated"

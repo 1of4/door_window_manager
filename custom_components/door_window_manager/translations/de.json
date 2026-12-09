@@ -33,18 +33,20 @@
           "name": "Name",
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
-          "heating": "Heizung"
+          "heating": "Heizung",
+          "co2_sensor": "CO₂-Sensor"
         },
         "data_description": {
           "name": "Name des Raums, steht im Titel jeder Erinnerung. Jeder Name nur einmal.",
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
-          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“."
+          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
+          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen."
         }
       },
       "group": {
         "title": "Gruppe",
-        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur und Heizung bleiben beim Raum. Die Räume laden danach neu.",
+        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur, Heizung und CO₂-Sensor bleiben beim Raum. Die Räume laden danach neu.",
         "data": {
           "name": "Name",
           "members": "Räume"
@@ -78,6 +80,10 @@
           "outdoor_threshold": "Grenzwert außen",
           "cond_heating": "Heizung läuft",
           "cond_rain": "Bei Regen sofort erinnern",
+          "cond_co2_low": "CO₂ gesunken: sofort erinnern",
+          "co2_low": "CO₂ unter",
+          "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
+          "co2_high": "CO₂ über",
           "cond_quiet": "Ruhezeit",
           "quiet_start": "Ruhezeit von",
           "quiet_end": "Ruhezeit bis",
@@ -90,6 +96,10 @@
           "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
           "cond_heating": "Die Heizung des Raums heizt gerade.",
           "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+          "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
+          "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
+          "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
+          "co2_high": "Oberer CO₂-Wert in ppm.",
           "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
           "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
           "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
@@ -117,6 +127,9 @@
       "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
       "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
       "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
+      "co2_missing": "Dafür braucht der Raum einen CO₂-Sensor.",
+      "member_co2_missing": "Dafür braucht mindestens ein Raum der Gruppe einen CO₂-Sensor.",
+      "co2_order": "Der obere CO₂-Wert muss über dem unteren liegen.",
       "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich.",
       "name_exists": "Ein Raum oder eine Gruppe mit diesem Namen existiert bereits."
     },
@@ -152,12 +165,14 @@
         "data": {
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
-          "heating": "Heizung"
+          "heating": "Heizung",
+          "co2_sensor": "CO₂-Sensor"
         },
         "data_description": {
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
-          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“."
+          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
+          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen."
         }
       },
       "member": {
@@ -166,17 +181,19 @@
         "data": {
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
-          "heating": "Heizung"
+          "heating": "Heizung",
+          "co2_sensor": "CO₂-Sensor"
         },
         "data_description": {
           "windows": "Binärsensoren („an“ = offen) oder Sensoren mit „closed“, „tilted“ (gekippt) und „open“.",
           "room_temperature": "Temperatursensor oder Thermostat (aktuelle Temperatur). Nötig für „Außen kälter als innen“.",
-          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“."
+          "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
+          "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen."
         }
       },
       "group": {
         "title": "Gruppe",
-        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur und Heizung bleiben beim Raum. Die Räume laden danach neu.",
+        "description": "Die Gruppe gibt ihren Räumen Timer und Bedingungen vor. Fenster, Raumtemperatur, Heizung und CO₂-Sensor bleiben beim Raum. Die Räume laden danach neu.",
         "data": {
           "members": "Räume"
         },
@@ -208,6 +225,10 @@
           "outdoor_threshold": "Grenzwert außen",
           "cond_heating": "Heizung läuft",
           "cond_rain": "Bei Regen sofort erinnern",
+          "cond_co2_low": "CO₂ gesunken: sofort erinnern",
+          "co2_low": "CO₂ unter",
+          "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
+          "co2_high": "CO₂ über",
           "cond_quiet": "Ruhezeit",
           "quiet_start": "Ruhezeit von",
           "quiet_end": "Ruhezeit bis",
@@ -220,6 +241,10 @@
           "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
           "cond_heating": "Die Heizung des Raums heizt gerade.",
           "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+          "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
+          "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
+          "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
+          "co2_high": "Oberer CO₂-Wert in ppm.",
           "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
           "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
           "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
@@ -236,6 +261,9 @@
       "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
       "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
       "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
+      "co2_missing": "Dafür braucht der Raum einen CO₂-Sensor.",
+      "member_co2_missing": "Dafür braucht mindestens ein Raum der Gruppe einen CO₂-Sensor.",
+      "co2_order": "Der obere CO₂-Wert muss über dem unteren liegen.",
       "group_needs_room_temperature": "Die Gruppe prüft „Außen kälter als innen“, dafür braucht der Raum eine Raumtemperatur.",
       "group_needs_heating": "Die Gruppe prüft „Heizung läuft“, dafür braucht der Raum eine Heizung.",
       "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich."
@@ -252,6 +280,9 @@
         "state_attributes": {
           "windows": {
             "name": "Fenster"
+          },
+          "ventilate": {
+            "name": "Lüften"
           }
         }
       }
@@ -287,7 +318,11 @@
     "cond_heating": "Heizung läuft",
     "cond_heating_unknown": "Heizung: kein Wert, gilt als erfüllt",
     "reason_quiet": "fällig seit {time}, Ruhezeit {start}–{end}",
-    "reason_rain_quiet": "es regnet, unabhängig von Timer, Bedingungen und Ruhezeit"
+    "reason_rain_quiet": "es regnet, unabhängig von Timer, Bedingungen und Ruhezeit",
+    "co2_low": "{window} ist {state} und CO₂ nur noch {co2} ppm: Die Luft ist frisch, das Fenster kann zu.",
+    "co2_high": "CO₂ bei {co2} ppm, alle Fenster zu: Bitte lüften.",
+    "reason_co2_low": "CO₂ unter {threshold} ppm ({co2} ppm)",
+    "reason_co2_high": "CO₂ über {threshold} ppm ({co2} ppm), alle Fenster zu"
   },
   "issues": {
     "settings_entities_missing": {
@@ -296,7 +331,7 @@
     },
     "room_entities_missing": {
       "title": "DoorWindowManager: Entitäten im Raum {room} fehlen",
-      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
+      "description": "Diese Entitäten des Raums „{room}“ gibt es nicht mehr: {entities}.\n\nEin fehlendes Fenster wird nicht überwacht; ohne Raumtemperatur oder Heizung gelten die zugehörigen Bedingungen als erfüllt, ohne CO₂-Sensor kommen keine CO₂-Nachrichten. Unter *Einstellungen → Geräte & Dienste → DoorWindowManager → {room} → Konfigurieren* ersetzen oder entfernen. Der Hinweis verschwindet dann von selbst."
     }
   }
 }

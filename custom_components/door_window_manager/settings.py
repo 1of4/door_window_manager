@@ -111,6 +111,17 @@ def read_temperature(hass: HomeAssistant, entity_id: str | None) -> float | None
         value = state.attributes.get("current_temperature")
     else:
         value = state.state
+    return _number(value)
+
+
+def read_number(hass: HomeAssistant, entity_id: str | None) -> float | None:
+    """Zahlenwert eines Sensors (z. B. CO₂ in ppm); None ohne Wert."""
+    if not entity_id or (state := hass.states.get(entity_id)) is None:
+        return None
+    return _number(state.state)
+
+
+def _number(value: Any) -> float | None:
     try:
         return float(value)
     except (TypeError, ValueError):

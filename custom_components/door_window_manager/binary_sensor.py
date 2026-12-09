@@ -41,4 +41,5 @@ class ReminderSensor(RoomEntity, BinarySensorEntity):
             "windows": self._manager.reminder_windows,
             "reasons": self._manager.reminder_reasons,
             "monitoring": self._manager.active,
+            "ventilate": self._manager.ventilate_rooms,
         }

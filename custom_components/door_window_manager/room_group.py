@@ -158,6 +158,10 @@ class GroupManager:
         return {w: r for m in self.member_managers() for w, r in m.reminder_reasons.items()}
 
     @property
+    def ventilate_rooms(self) -> list[str]:
+        return [r for m in self.member_managers() for r in m.ventilate_rooms]
+
+    @property
     def open_windows(self) -> dict[str, dict[str, Any]]:
         return {w: i for m in self.member_managers() for w, i in m.open_windows.items()}
 

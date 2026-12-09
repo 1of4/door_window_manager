@@ -18,8 +18,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_CO2,
+    CONF_CO2_HIGH,
+    CONF_CO2_LOW,
     CONF_COLDER_MARGIN,
     CONF_COND_BELOW,
+    CONF_COND_CO2_HIGH,
+    CONF_COND_CO2_LOW,
     CONF_COND_COLDER,
     CONF_COND_HEATING,
     CONF_COND_QUIET,
@@ -74,6 +79,9 @@ ROOM_TEMPERATURE_SELECTOR = selector.EntitySelector(
 HEATING_SELECTOR = selector.EntitySelector(
     {"filter": [{"domain": ["climate", "binary_sensor", "switch", "input_boolean"]}]}
 )
+CO2_SELECTOR = selector.EntitySelector(
+    {"filter": [{"domain": "sensor", "device_class": "carbon_dioxide"}]}
+)
 OUTDOOR_SELECTOR = selector.EntitySelector(
     {"filter": [{"domain": "sensor", "device_class": "temperature"}, {"domain": "weather"}]}
 )
@@ -107,6 +115,18 @@ def _degrees(minimum: float, maximum: float) -> selector.NumberSelector:
     )
 
 
+def _ppm() -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=300,
+            max=5000,
+            step=10,
+            unit_of_measurement="ppm",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+
+
 def _suggested(values: Mapping[str, Any], key: str) -> dict[str, Any]:
     return {"suggested_value": values.get(key)}
 
@@ -132,7 +152,7 @@ def settings_schema(values: Mapping[str, Any]) -> vol.Schema:
 
 
 def room_schema(values: Mapping[str, Any], with_name: bool) -> vol.Schema:
-    """Seite „Raum“: Name (nur beim Anlegen), Fenster, Raumtemperatur, Heizung."""
+    """Seite „Raum“: Name (nur beim Anlegen), Fenster, Raumtemperatur, Heizung, CO₂."""
     fields: dict[Any, Any] = {}
     if with_name:
         fields[vol.Required(CONF_NAME, description=_suggested(values, CONF_NAME))] = (
@@ -147,6 +167,7 @@ def room_schema(values: Mapping[str, Any], with_name: bool) -> vol.Schema:
     fields[vol.Optional(CONF_HEATING, description=_suggested(values, CONF_HEATING))] = (
         HEATING_SELECTOR
     )
+    fields[vol.Optional(CONF_CO2, description=_suggested(values, CONF_CO2))] = CO2_SELECTOR
     return vol.Schema(fields)
 
 
@@ -216,6 +237,10 @@ def conditions_schema(values: Mapping[str, Any]) -> vol.Schema:
             ): _degrees(-20, 30),
             vol.Required(CONF_COND_HEATING, default=values[CONF_COND_HEATING]): SWITCH_SELECTOR,
             vol.Required(CONF_COND_RAIN, default=values[CONF_COND_RAIN]): SWITCH_SELECTOR,
+            vol.Required(CONF_COND_CO2_LOW, default=values[CONF_COND_CO2_LOW]): SWITCH_SELECTOR,
+            vol.Required(CONF_CO2_LOW, default=values[CONF_CO2_LOW]): _ppm(),
+            vol.Required(CONF_COND_CO2_HIGH, default=values[CONF_COND_CO2_HIGH]): SWITCH_SELECTOR,
+            vol.Required(CONF_CO2_HIGH, default=values[CONF_CO2_HIGH]): _ppm(),
             vol.Required(CONF_COND_QUIET, default=values[CONF_COND_QUIET]): SWITCH_SELECTOR,
             vol.Required(CONF_QUIET_START, default=values[CONF_QUIET_START]): TIME_SELECTOR,
             vol.Required(CONF_QUIET_END, default=values[CONF_QUIET_END]): TIME_SELECTOR,
@@ -241,7 +266,8 @@ def conditions_errors(
 ) -> dict[str, str]:
     """Eingeschaltete Bedingungen brauchen ihre Entitäten.
 
-    Raum: in seinen Werten. Gruppe (members = Optionen ihrer Räume): in jedem Raum.
+    Raum: in seinen Werten. Gruppe (members = Optionen ihrer Räume): in jedem Raum, nur den
+    CO₂-Sensor in mindestens einem (Räume ohne bekommen keine CO₂-Nachrichten).
     """
     rooms = [values] if members is None else members
     prefix = "" if members is None else "member_"
@@ -259,6 +285,16 @@ def conditions_errors(
         errors[CONF_COND_HEATING] = f"{prefix}heating_missing"
     if values[CONF_COND_RAIN] and not settings.get(CONF_RAIN_SENSOR):
         errors[CONF_COND_RAIN] = "rain_missing"
+    has_co2 = any(room.get(CONF_CO2) for room in rooms)
+    for key in (CONF_COND_CO2_LOW, CONF_COND_CO2_HIGH):
+        if values[key] and not has_co2:
+            errors[key] = f"{prefix}co2_missing"
+    if (
+        values[CONF_COND_CO2_LOW]
+        and values[CONF_COND_CO2_HIGH]
+        and values[CONF_CO2_LOW] >= values[CONF_CO2_HIGH]
+    ):
+        errors[CONF_CO2_HIGH] = "co2_order"
     if values[CONF_COND_QUIET] and values[CONF_QUIET_START] == values[CONF_QUIET_END]:
         errors[CONF_QUIET_END] = "quiet_empty"
     return errors
@@ -300,6 +336,8 @@ class _RoomSteps:
             if not errors:
                 values[CONF_COLDER_MARGIN] = float(values[CONF_COLDER_MARGIN])
                 values[CONF_OUTDOOR_THRESHOLD] = float(values[CONF_OUTDOOR_THRESHOLD])
+                values[CONF_CO2_LOW] = int(values[CONF_CO2_LOW])
+                values[CONF_CO2_HIGH] = int(values[CONF_CO2_HIGH])
                 self._values = values
                 return self._async_finish()
         return self.async_show_form(  # type: ignore[attr-defined,no-any-return]

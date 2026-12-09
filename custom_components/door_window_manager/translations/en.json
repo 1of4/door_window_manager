@@ -33,18 +33,20 @@
           "name": "Name",
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
-          "heating": "Heating"
+          "heating": "Heating",
+          "co2_sensor": "CO₂ sensor"
         },
         "data_description": {
           "name": "Name of the room, used as the title of every reminder. Each name only once.",
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
-          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
+          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions."
         }
       },
       "group": {
         "title": "Group",
-        "description": "The group sets timers and conditions for its rooms. Windows, room temperature and heating stay with the room. The rooms reload afterwards.",
+        "description": "The group sets timers and conditions for its rooms. Windows, room temperature, heating and CO₂ sensor stay with the room. The rooms reload afterwards.",
         "data": {
           "name": "Name",
           "members": "Rooms"
@@ -78,6 +80,10 @@
           "outdoor_threshold": "Outdoor threshold",
           "cond_heating": "Heating is running",
           "cond_rain": "Remind immediately when it rains",
+          "cond_co2_low": "CO₂ dropped: remind right away",
+          "co2_low": "CO₂ below",
+          "cond_co2_high": "CO₂ high: suggest airing",
+          "co2_high": "CO₂ above",
           "cond_quiet": "Quiet time",
           "quiet_start": "Quiet time from",
           "quiet_end": "Quiet time until",
@@ -90,6 +96,10 @@
           "outdoor_threshold": "Threshold for \"Outside below threshold\".",
           "cond_heating": "The room's heating is currently heating.",
           "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
+          "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
+          "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
+          "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
+          "co2_high": "Upper CO₂ value in ppm.",
           "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
           "quiet_start": "Start of the quiet time, e.g. 22:00.",
           "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
@@ -117,6 +127,9 @@
       "member_in_other_group": "At least one of the rooms already belongs to another group.",
       "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
       "member_heating_missing": "Every room of the group needs a heating entity for this.",
+      "co2_missing": "The room needs a CO₂ sensor for this.",
+      "member_co2_missing": "At least one room of the group needs a CO₂ sensor for this.",
+      "co2_order": "The upper CO₂ value must be above the lower one.",
       "quiet_empty": "Start and end of the quiet time are the same.",
       "name_exists": "A room or group with this name already exists."
     },
@@ -152,12 +165,14 @@
         "data": {
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
-          "heating": "Heating"
+          "heating": "Heating",
+          "co2_sensor": "CO₂ sensor"
         },
         "data_description": {
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
-          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
+          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions."
         }
       },
       "member": {
@@ -166,17 +181,19 @@
         "data": {
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
-          "heating": "Heating"
+          "heating": "Heating",
+          "co2_sensor": "CO₂ sensor"
         },
         "data_description": {
           "windows": "Binary sensors (\"on\" = open) or sensors reporting \"closed\", \"tilted\" and \"open\".",
           "room_temperature": "Temperature sensor or thermostat (current temperature). Needed for \"Colder outside than inside\".",
-          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\"."
+          "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
+          "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions."
         }
       },
       "group": {
         "title": "Group",
-        "description": "The group sets timers and conditions for its rooms. Windows, room temperature and heating stay with the room. The rooms reload afterwards.",
+        "description": "The group sets timers and conditions for its rooms. Windows, room temperature, heating and CO₂ sensor stay with the room. The rooms reload afterwards.",
         "data": {
           "members": "Rooms"
         },
@@ -208,6 +225,10 @@
           "outdoor_threshold": "Outdoor threshold",
           "cond_heating": "Heating is running",
           "cond_rain": "Remind immediately when it rains",
+          "cond_co2_low": "CO₂ dropped: remind right away",
+          "co2_low": "CO₂ below",
+          "cond_co2_high": "CO₂ high: suggest airing",
+          "co2_high": "CO₂ above",
           "cond_quiet": "Quiet time",
           "quiet_start": "Quiet time from",
           "quiet_end": "Quiet time until",
@@ -220,6 +241,10 @@
           "outdoor_threshold": "Threshold for \"Outside below threshold\".",
           "cond_heating": "The room's heating is currently heating.",
           "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
+          "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
+          "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
+          "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
+          "co2_high": "Upper CO₂ value in ppm.",
           "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
           "quiet_start": "Start of the quiet time, e.g. 22:00.",
           "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
@@ -236,6 +261,9 @@
       "member_in_other_group": "At least one of the rooms already belongs to another group.",
       "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
       "member_heating_missing": "Every room of the group needs a heating entity for this.",
+      "co2_missing": "The room needs a CO₂ sensor for this.",
+      "member_co2_missing": "At least one room of the group needs a CO₂ sensor for this.",
+      "co2_order": "The upper CO₂ value must be above the lower one.",
       "group_needs_room_temperature": "The group checks \"Colder outside than inside\", so the room needs a room temperature.",
       "group_needs_heating": "The group checks \"Heating is running\", so the room needs a heating entity.",
       "quiet_empty": "Start and end of the quiet time are the same."
@@ -252,6 +280,9 @@
         "state_attributes": {
           "windows": {
             "name": "Windows"
+          },
+          "ventilate": {
+            "name": "Air the room"
           }
         }
       }
@@ -287,7 +318,11 @@
     "cond_heating": "heating is on",
     "cond_heating_unknown": "heating: no value, counts as met",
     "reason_quiet": "due since {time}, quiet time {start}–{end}",
-    "reason_rain_quiet": "it is raining, regardless of timer, conditions and quiet time"
+    "reason_rain_quiet": "it is raining, regardless of timer, conditions and quiet time",
+    "co2_low": "{window} is {state} and CO₂ is down to {co2} ppm: the air is fresh, the window can be closed.",
+    "co2_high": "CO₂ is at {co2} ppm with all windows closed: time to air the room.",
+    "reason_co2_low": "CO₂ below {threshold} ppm ({co2} ppm)",
+    "reason_co2_high": "CO₂ above {threshold} ppm ({co2} ppm), all windows closed"
   },
   "issues": {
     "settings_entities_missing": {
@@ -296,7 +331,7 @@
     },
     "room_entities_missing": {
       "title": "DoorWindowManager: entities of room {room} are missing",
-      "description": "These entities of the room \"{room}\" no longer exist: {entities}.\n\nA missing window is not monitored; without room temperature or heating the related conditions count as met. Replace or remove them under *Settings → Devices & services → DoorWindowManager → {room} → Configure*. This issue then disappears by itself."
+      "description": "These entities of the room \"{room}\" no longer exist: {entities}.\n\nA missing window is not monitored; without room temperature or heating the related conditions count as met, and without a CO₂ sensor there are no CO₂ messages. Replace or remove them under *Settings → Devices & services → DoorWindowManager → {room} → Configure*. This issue then disappears by itself."
     }
   }
 }

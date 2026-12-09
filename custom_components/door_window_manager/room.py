@@ -45,8 +45,15 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
+    CO2_HYSTERESIS,
+    CO2_NOTIFICATION,
+    CONF_CO2,
+    CONF_CO2_HIGH,
+    CONF_CO2_LOW,
     CONF_COLDER_MARGIN,
     CONF_COND_BELOW,
+    CONF_COND_CO2_HIGH,
+    CONF_COND_CO2_LOW,
     CONF_COND_COLDER,
     CONF_COND_HEATING,
     CONF_COND_QUIET,
@@ -69,6 +76,8 @@ from .const import (
     DOMAIN,
     EVENT_REMINDER,
     LOGGER,
+    REASON_CO2_HIGH,
+    REASON_CO2_LOW,
     REASON_RAIN,
     REASON_TIMER,
     RESTART_MAX_DOWNTIME,
@@ -89,6 +98,7 @@ from .settings import (
     is_raining,
     is_settings,
     missing_entities,
+    read_number,
     read_temperature,
     settings_options,
 )
@@ -156,6 +166,8 @@ class WindowWatch:
     reason: str | None = None  # Grund der letzten Erinnerung (Text in der Sprache von HA)
     lost: bool = False  # Sensor ohne Wert (einmal protokolliert)
     quiet_held: bool = False  # fällige Erinnerung wegen der Ruhezeit zurückgehalten
+    co2_armed: bool = False  # CO₂ war seit dem Öffnen mindestens beim unteren Wert
+    co2_reminded: bool = False  # CO₂-Erinnerung seit dem Öffnen gesendet (nur einmal)
 
     @property
     def is_open(self) -> bool:
@@ -164,7 +176,7 @@ class WindowWatch:
     @property
     def reminded(self) -> bool:
         """Offen und schon erinnert."""
-        return self.is_open and (self.reminders > 0 or self.rain_reminded)
+        return self.is_open and (self.reminders > 0 or self.rain_reminded or self.co2_reminded)
 
 
 @dataclass
@@ -174,6 +186,7 @@ class RoomSnapshot:
     saved_at: datetime
     windows: dict[str, WindowWatch]
     restarted: bool = False  # aus der Datei gelesen (nach einem Neustart)
+    co2_suggested: bool = False  # Lüften vorgeschlagen
 
 
 # Stand beim Entladen je Raum (Eintrags-ID), damit ein Neuladen (z. B. nach *Konfigurieren*)
@@ -202,15 +215,19 @@ def _parse_snapshot(data: dict[str, Any] | None) -> RoomSnapshot | None:
                 reminded_at=_time(window["reminded_at"]),
                 rain_reminded=bool(window["rain_reminded"]),
                 reason=window["reason"],
+                # Erst seit 0.8.0 gespeichert
+                co2_armed=bool(window.get("co2_armed", False)),
+                co2_reminded=bool(window.get("co2_reminded", False)),
             )
             for entity_id, window in data["windows"].items()
         }
+        co2_suggested = bool(data.get("co2_suggested", False))
     except (AttributeError, KeyError, TypeError, ValueError) as err:
         LOGGER.warning("Gespeicherter Stand nicht lesbar, wird verworfen: %r", err)
         return None
     if saved_at is None:
         return None
-    return RoomSnapshot(saved_at, windows, restarted=True)
+    return RoomSnapshot(saved_at, windows, restarted=True, co2_suggested=co2_suggested)
 
 
 class RoomManager:
@@ -229,6 +246,7 @@ class RoomManager:
         self.windows = {entity_id: WindowWatch(entity_id) for entity_id in opts[CONF_WINDOWS]}
         self.room_temperature: str | None = opts.get(CONF_ROOM_TEMPERATURE) or None
         self.heating: str | None = opts.get(CONF_HEATING) or None
+        self.co2_sensor: str | None = opts.get(CONF_CO2) or None
         self.durations = {
             WindowLevel.OPEN: timedelta(minutes=int(opts[CONF_OPEN_MINUTES])),
             WindowLevel.TILTED: timedelta(minutes=int(opts[CONF_TILTED_MINUTES])),
@@ -248,6 +266,16 @@ class RoomManager:
             if start is not None and end is not None and start != end:
                 self.quiet = (start, end)
         self.quiet_rain = bool(opts[CONF_QUIET_RAIN])  # Regen erinnert auch in der Ruhezeit
+        # CO₂-Grenzen in ppm; None = aus. Ein Raum ohne CO₂-Sensor (in einer Gruppe möglich)
+        # hat keine.
+        self.co2_low: int | None = None
+        self.co2_high: int | None = None
+        if self.co2_sensor:
+            if opts[CONF_COND_CO2_LOW]:
+                self.co2_low = int(opts[CONF_CO2_LOW])
+            if opts[CONF_COND_CO2_HIGH]:
+                self.co2_high = int(opts[CONF_CO2_HIGH])
+        self.co2_suggested = False  # Lüften vorgeschlagen; erneut erst, wenn CO₂ gesunken ist
 
         # Stand der Einstellungen beim Laden; ändern sie sich, lädt der Raum neu.
         self.settings = settings_options(hass)
@@ -257,6 +285,9 @@ class RoomManager:
         self.rain_sensor: str | None = self.settings.get(CONF_RAIN_SENSOR) or None
 
         self.enabled = True
+        # Erst nach async_start prüfen: Vorher stellt schon der Schalter „Überwachung“ seinen
+        # Stand wieder her, aber Texte und gemerkter Stand fehlen noch.
+        self._started = False
         self._texts: dict[str, str] = {}
         self._listeners: list[CALLBACK_TYPE] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -285,6 +316,13 @@ class RoomManager:
         self._texts = await async_get_translations(
             self.hass, self.hass.config.language, "notification", [DOMAIN]
         )
+        if self._snapshot is not None and self._snapshot.co2_suggested:
+            if self.co2_high is None:  # Lüften nicht mehr eingeschaltet
+                persistent_notification.async_dismiss(
+                    self.hass, self._notification_id(CO2_NOTIFICATION)
+                )
+            else:
+                self.co2_suggested = True
         for watch in self.windows.values():
             state = self.hass.states.get(watch.entity_id)
             if state is None:
@@ -308,6 +346,7 @@ class RoomManager:
                 self.room_temperature,
                 self.heating,
                 self.rain_sensor,
+                self.co2_sensor if self.co2_low or self.co2_high else None,
             )
             if entity_id
         ]
@@ -325,6 +364,7 @@ class RoomManager:
         )
         # Erst erinnern, wenn HA läuft: beim Start fehlen sonst evtl. noch die Handys.
         # Läuft HA schon (Neuladen), sofort.
+        self._started = True
         self._unsubs.append(async_at_started(self.hass, self._async_check))
         self._notify()
 
@@ -359,6 +399,7 @@ class RoomManager:
         self.hass.data.setdefault(DATA_SNAPSHOTS, {})[self.entry.entry_id] = RoomSnapshot(
             dt_util.utcnow(),
             {entity_id: replace(w) for entity_id, w in self.windows.items() if w.is_open},
+            co2_suggested=self.co2_suggested,
         )
 
     async def async_save(self) -> None:
@@ -372,17 +413,17 @@ class RoomManager:
 
     @callback
     def _async_save_changes(self) -> None:
-        """Stand speichern, wenn sich an den offenen Fenstern etwas geändert hat."""
-        windows = self._windows_data()
-        if windows != self._saved:
-            self._saved = windows
+        """Stand speichern, wenn sich an den offenen Fenstern oder am Lüften etwas geändert hat."""
+        state = self._state_data()
+        if state != self._saved:
+            self._saved = state
             self._store.async_delay_save(self._store_data, STORAGE_SAVE_DELAY)
 
     def _store_data(self) -> dict[str, Any]:
-        return {"saved_at": dt_util.utcnow().isoformat(), "windows": self._windows_data()}
+        return {"saved_at": dt_util.utcnow().isoformat(), **self._state_data()}
 
-    def _windows_data(self) -> dict[str, Any]:
-        return {
+    def _state_data(self) -> dict[str, Any]:
+        windows = {
             w.entity_id: {
                 "level": _level_key(w.level),
                 "since": _iso(w.since),
@@ -390,10 +431,13 @@ class RoomManager:
                 "reminded_at": _iso(w.reminded_at),
                 "rain_reminded": w.rain_reminded,
                 "reason": w.reason,
+                "co2_armed": w.co2_armed,
+                "co2_reminded": w.co2_reminded,
             }
             for w in self.windows.values()
             if w.is_open
         }
+        return {"windows": windows, "co2_suggested": self.co2_suggested}
 
     def _restore(self, watch: WindowWatch, state: State, level: WindowLevel | None) -> bool:
         """Gemerkten Stand eines Fensters übernehmen, wenn er noch stimmt.
@@ -419,6 +463,8 @@ class RoomManager:
         watch.reminded_at = old.reminded_at
         watch.rain_reminded = old.rain_reminded
         watch.reason = old.reason
+        watch.co2_armed = old.co2_armed
+        watch.co2_reminded = old.co2_reminded
         watch.lost = level is None
         if old.reminded_at is None:
             watch.due = old.since + self.durations[old.level] if old.since else None
@@ -475,6 +521,11 @@ class RoomManager:
     def reminder_reasons(self) -> dict[str, str]:
         """Grund der letzten Erinnerung je offenem Fenster, an das erinnert wurde."""
         return {w.entity_id: w.reason for w in self.windows.values() if w.reminded and w.reason}
+
+    @property
+    def ventilate_rooms(self) -> list[str]:
+        """Der Raum, wenn ihm Lüften vorgeschlagen wurde (CO₂ noch nicht wieder gesunken)."""
+        return [self.name] if self.co2_suggested else []
 
     @property
     def open_windows(self) -> dict[str, dict[str, Any]]:
@@ -626,10 +677,12 @@ class RoomManager:
         watch.rain_reminded = False
         watch.reason = None
         watch.quiet_held = False
+        watch.co2_armed = False
+        watch.co2_reminded = False
         LOGGER.debug("%s: %s %s, Erinnerung ab %s", self.name, watch.entity_id, level.name, watch.due)
 
     def _closed(self, watch: WindowWatch) -> None:
-        if watch.reminders or watch.rain_reminded:
+        if watch.reminded:
             LOGGER.info(
                 "%s: %s nach %s Erinnerung(en) geschlossen",
                 self.name,
@@ -645,6 +698,8 @@ class RoomManager:
         watch.rain_reminded = False
         watch.reason = None
         watch.quiet_held = False
+        watch.co2_armed = False
+        watch.co2_reminded = False
 
     # ------------------------------------------------------------------
     # Prüfen und erinnern
@@ -654,12 +709,12 @@ class RoomManager:
     def _async_check(self, *_: Any) -> None:
         """Fällige Erinnerungen senden und den nächsten Termin planen.
 
-        Läuft bei jeder Änderung eines Fensters, einer Temperatur, der Heizung
-        oder des Regens und zu jedem Termin. Solange HA startet oder anhält, wird nur
-        angezeigt; der Start holt die Prüfung nach.
+        Läuft bei jeder Änderung eines Fensters, einer Temperatur, der Heizung,
+        des Regens oder des CO₂ und zu jedem Termin. Solange HA oder der Raum startet oder HA
+        anhält, wird nur angezeigt; der Start holt die Prüfung nach.
         """
         self._cancel_timer()
-        if self.hass.state is not CoreState.running:
+        if not self._started or self.hass.state is not CoreState.running:
             self._notify()
             return
         self._async_check_entities()
@@ -670,6 +725,7 @@ class RoomManager:
         remind = active and quiet_until is None
         remind_rain = remind or (active and self.quiet_rain)
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
+        co2 = read_number(self.hass, self.co2_sensor)
         checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
         for watch in self.windows.values():
             if not watch.is_open:
@@ -680,6 +736,21 @@ class RoomManager:
                 watch.rain_reminded = True
                 why = self._text("reason_rain" if remind else "reason_rain_quiet")
                 self._remind(watch, REASON_RAIN, now, why)
+            if self.co2_low is not None and co2 is not None and not watch.co2_reminded:
+                # Einmal je Öffnen, wenn CO₂ unter den unteren Wert fällt (war er beim Öffnen
+                # schon darunter, erst nach einem erneuten Anstieg)
+                if co2 >= self.co2_low:
+                    watch.co2_armed = True
+                elif watch.co2_armed and remind:
+                    if checked is None:
+                        checked = self.check_conditions()
+                    met, conditions = checked
+                    if met:
+                        watch.co2_armed = False
+                        watch.co2_reminded = True
+                        self._remind(
+                            watch, REASON_CO2_LOW, now, self._co2_reason(co2, conditions), co2
+                        )
             if not active or watch.due is None or watch.due > now:
                 continue
             if quiet_until is not None:
@@ -698,11 +769,13 @@ class RoomManager:
                 )
                 watch.quiet_held = False
         open_windows = [w for w in self.windows.values() if w.is_open]
+        self._check_co2_high(co2, remind, bool(open_windows))
         upcoming = [
             planned for w in open_windows if (planned := self._planned(w, now)) and planned > now
         ]
-        if quiet_until is not None and open_windows:
-            upcoming.append(quiet_until)  # z. B. Regen, der in der Ruhezeit begann
+        if quiet_until is not None and (open_windows or self.co2_high is not None):
+            # z. B. Regen oder hohes CO₂, das in der Ruhezeit begann
+            upcoming.append(quiet_until)
         if upcoming:
             self._unsub_timer = async_track_point_in_time(
                 self.hass, self._async_check, min(upcoming)
@@ -710,11 +783,44 @@ class RoomManager:
         self._async_save_changes()
         self._notify()
 
+    def _check_co2_high(self, co2: float | None, remind: bool, any_open: bool) -> None:
+        """Lüften vorschlagen: CO₂ über dem oberen Wert und alle Fenster zu, einmal je Anstieg.
+
+        Erneut erst, wenn CO₂ um CO2_HYSTERESIS unter den oberen Wert gefallen ist; dann
+        verschwindet auch die Benachrichtigung in HA.
+        """
+        if self.co2_high is None or co2 is None:
+            return
+        if co2 < self.co2_high - CO2_HYSTERESIS:
+            if self.co2_suggested:
+                self.co2_suggested = False
+                persistent_notification.async_dismiss(
+                    self.hass, self._notification_id(CO2_NOTIFICATION)
+                )
+        elif co2 > self.co2_high and remind and not any_open and not self.co2_suggested:
+            self.co2_suggested = True
+            ppm = self._ppm(co2)
+            why = self._text("reason_co2_high", threshold=self.co2_high, co2=ppm)
+            self._announce(
+                self._notification_id(CO2_NOTIFICATION),
+                self._text("co2_high", co2=ppm),
+                {
+                    "window": None,
+                    "window_name": None,
+                    "state": None,
+                    "minutes": None,
+                    "reason": REASON_CO2_HIGH,
+                    "reason_text": why,
+                    "count": None,
+                    "co2": round(co2),
+                },
+            )
+
     @callback
     def _async_check_entities(self) -> None:
-        """Reparaturhinweis, wenn Fenster, Raumtemperatur oder Heizung nicht mehr existieren."""
+        """Reparaturhinweis, wenn Fenster, Raumtemperatur, Heizung oder CO₂-Sensor fehlen."""
         missing = missing_entities(
-            self.hass, [*self.windows, self.room_temperature, self.heating]
+            self.hass, [*self.windows, self.room_temperature, self.heating, self.co2_sensor]
         )
         if missing != self._missing:
             self._missing = missing
@@ -730,6 +836,7 @@ class RoomManager:
             *self.windows,
             self.room_temperature,
             self.heating,
+            self.co2_sensor,
             self.outdoor_temperature,
             self.rain_sensor,
         ]
@@ -749,6 +856,8 @@ class RoomManager:
                 "cond_rain": self.cond_rain,
                 "quiet": [t.strftime("%H:%M") for t in self.quiet] if self.quiet else None,
                 "quiet_rain": self.quiet_rain,
+                "co2_low": self.co2_low,
+                "co2_high": self.co2_high,
             },
             "entity_states": {
                 entity_id: state.state if (state := hass.states.get(entity_id)) else None
@@ -760,6 +869,8 @@ class RoomManager:
             "conditions": conditions,
             "quiet_until": _iso(self.quiet_until(dt_util.now())),
             "next_reminder": _iso(self.next_reminder),
+            "co2": read_number(hass, self.co2_sensor),
+            "co2_suggested": self.co2_suggested,
             "windows": {
                 w.entity_id: {
                     "level": w.level.name.lower(),
@@ -769,6 +880,8 @@ class RoomManager:
                     "reminded_at": _iso(w.reminded_at),
                     "rain_reminded": w.rain_reminded,
                     "quiet_held": w.quiet_held,
+                    "co2_armed": w.co2_armed,
+                    "co2_reminded": w.co2_reminded,
                     "lost": w.lost,
                     "reason": w.reason,
                 }
@@ -811,43 +924,66 @@ class RoomManager:
         parts.append(", ".join(conditions) if conditions else self._text("cond_none"))
         return "; ".join(parts)
 
-    def _remind(self, watch: WindowWatch, reason: str, now: datetime, why: str) -> None:
-        """Ereignis auslösen und Nachrichten verschicken; why: Grund als Text."""
+    def _co2_reason(self, co2: float, conditions: list[str]) -> str:
+        """Grund einer CO₂-Erinnerung: Grenze, Wert und die übrigen Bedingungen."""
+        parts = [self._text("reason_co2_low", threshold=self.co2_low, co2=self._ppm(co2))]
+        parts.append(", ".join(conditions) if conditions else self._text("cond_none"))
+        return "; ".join(parts)
+
+    def _remind(
+        self,
+        watch: WindowWatch,
+        reason: str,
+        now: datetime,
+        why: str,
+        co2: float | None = None,
+    ) -> None:
+        """Erinnerung an ein offenes Fenster; why: Grund als Text, co2: Wert bei REASON_CO2_LOW."""
         watch.reason = why
         state = self.hass.states.get(watch.entity_id)
         window_name = state.name if state is not None else watch.entity_id
         minutes = _minutes(now - watch.since) if watch.since else 0
         level_key = _level_key(watch.level)
         level_text = self._text(f"state_{level_key}")
+        event: dict[str, Any] = {
+            "window": watch.entity_id,
+            "window_name": window_name,
+            "state": level_key,
+            "minutes": minutes,
+            "reason": reason,
+            "reason_text": why,
+            "count": watch.reminders,
+        }
         if reason == REASON_RAIN:
             message = self._text("rain", window=window_name, state=level_text)
+        elif co2 is not None:
+            message = self._text(
+                "co2_low", window=window_name, state=level_text, co2=self._ppm(co2)
+            )
+            event["co2"] = round(co2)
         else:
             message = self._text(
                 "timer", window=window_name, minutes=minutes, state=level_text
             )
+        self._announce(self._notification_id(watch.entity_id), message, event)
+
+    def _announce(self, notification_id: str, message: str, event: dict[str, Any]) -> None:
+        """Ereignis auslösen und Nachrichten verschicken (Temperaturen hängen am Text)."""
         if details := self._temperature_text():
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
-        LOGGER.info("%s: Erinnerung (%s) – %s Grund: %s", self.name, reason, message, why)
-
+        LOGGER.info(
+            "%s: Erinnerung (%s) – %s Grund: %s",
+            self.name,
+            event["reason"],
+            message,
+            event["reason_text"],
+        )
         self.hass.bus.async_fire(
-            EVENT_REMINDER,
-            {
-                "entry_id": self.entry.entry_id,
-                "room": self.name,
-                "window": watch.entity_id,
-                "window_name": window_name,
-                "state": level_key,
-                "minutes": minutes,
-                "reason": reason,
-                "reason_text": why,
-                "count": watch.reminders,
-            },
+            EVENT_REMINDER, {"entry_id": self.entry.entry_id, "room": self.name, **event}
         )
         if self.settings[CONF_PERSISTENT]:
-            persistent_notification.async_create(
-                self.hass, message, title, self._notification_id(watch.entity_id)
-            )
+            persistent_notification.async_create(self.hass, message, title, notification_id)
         if targets := list(self.settings[CONF_NOTIFY_ENTITIES]):
             self.entry.async_create_background_task(
                 self.hass,
@@ -868,8 +1004,9 @@ class RoomManager:
                 "%s: Nachricht an %s nicht gesendet: %s", self.name, ", ".join(targets), err
             )
 
-    def _notification_id(self, window: str) -> str:
-        return f"{DOMAIN}_{self.entry.entry_id}_{window}"
+    def _notification_id(self, key: str) -> str:
+        """Benachrichtigung in HA: je Fenster (Entitäts-ID) und eine zum Lüften."""
+        return f"{DOMAIN}_{self.entry.entry_id}_{key}"
 
     def _text(self, key: str, **values: Any) -> str:
         """Übersetzter Text (Sprache von HA, sonst Englisch) mit Platzhaltern."""
@@ -889,6 +1026,9 @@ class RoomManager:
         return self._text(
             "temperatures", outdoor=self._degrees(outdoor), indoor=self._degrees(indoor)
         )
+
+    def _ppm(self, value: float) -> str:
+        return f"{value:.0f}"
 
     def _degrees(self, value: float) -> str:
         text = f"{value:.1f}"
