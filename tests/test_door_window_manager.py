@@ -17,7 +17,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
 )
-from homeassistant.core import CoreState, HomeAssistant, State
+from homeassistant.core import Context, CoreState, HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import (
     device_registry as dr,
@@ -33,7 +33,7 @@ from pytest_homeassistant_custom_component.common import (
     mock_restore_cache,
 )
 
-from custom_components.door_window_manager import config_flow, diagnostics
+from custom_components.door_window_manager import config_flow, diagnostics, logbook
 from custom_components.door_window_manager.const import (
     CONF_CO2,
     CONF_CO2_HIGH,
@@ -733,6 +733,12 @@ async def test_co2_high_suggests_airing(
         assert hass.states.get(REMINDER).state == "off"
         assert hass.states.get(REMINDER).attributes["ventilate"] == ["Bad"]
         assert hass.states.get(GROUP_REMINDER).attributes["ventilate"] == ["Bad"]
+        # Logbuch: Anlass ist der neue CO₂-Wert
+        context = events[0].context
+        assert context.parent_id == hass.states.get(CO2).context.id
+        assert notify_calls[0].context.id == context.id
+        assert hass.states.get(REMINDER).context.id == context.id
+        assert hass.states.get(GROUP_REMINDER).context.id == context.id
 
         # Weiter hoch, kurz gelüftet, Sensor ohne Wert: kein zweiter Vorschlag
         await _set(hass, CO2, "1400")
@@ -850,9 +856,16 @@ async def test_monitoring_switch(
     assert not notify_calls
     assert hass.states.get(MONITORING).state == "off"
 
-    await hass.services.async_call("switch", "turn_on", {"entity_id": MONITORING}, blocking=True)
+    user = Context()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": MONITORING}, blocking=True, context=user
+    )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(notify_calls) == 1
+    # Logbuch: Der Schalter behält den Aufruf, die Erinnerung hat ihn als Elternteil
+    assert hass.states.get(MONITORING).context.id == user.id
+    assert notify_calls[0].context.parent_id == user.id
+    assert hass.states.get(REMINDER).context.id == notify_calls[0].context.id
 
 
 async def test_monitoring_restored(hass: HomeAssistant) -> None:
@@ -1426,13 +1439,17 @@ async def test_group_monitoring_switch(
     await _advance(hass, freezer, 1)
     assert len(notify_calls) == 0
 
+    user = Context()
     await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": GROUP_MONITORING}, blocking=True
+        "switch", "turn_on", {"entity_id": GROUP_MONITORING}, blocking=True, context=user
     )
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).attributes["monitoring"] is True
     assert hass.states.get(GROUP_REMINDER).state == "on"
+    assert hass.states.get(GROUP_MONITORING).context.id == user.id
+    assert notify_calls[0].context.parent_id == user.id
+    assert hass.states.get(GROUP_REMINDER).context.id == notify_calls[0].context.id
 
 
 async def test_group_changes_reload_rooms(
@@ -2088,7 +2105,104 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "cond_below_unknown",
             "cond_heating",
             "cond_heating_unknown",
+            "logbook_reminder",
+            "logbook_ventilate",
         }, file.name
+
+
+# ----------------------------------------------------------------------
+# Logbuch: Anlass und Grund
+# ----------------------------------------------------------------------
+
+
+async def test_context_for_logbook(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Entitäten schreiben mit dem Anlass: der Zustandsänderung oder dem Context der Erinnerung.
+
+    Ereignis, Nachricht und Entitäten von Raum und Gruppe teilen sich den Context der
+    Erinnerung; sein Elternteil ist der Anlass der Prüfung (hier der Regen).
+    """
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    _group(hass, [bad], **{CONF_COND_RAIN: True})
+    await _start(hass, bad)
+    events = async_capture_events(hass, EVENT_REMINDER)
+    entities = (REMINDER, NEXT, GROUP_REMINDER, GROUP_NEXT)
+
+    opened = Context()
+    hass.states.async_set(WINDOW, "tilted", {"friendly_name": "Fenster Bad"}, context=opened)
+    await hass.async_block_till_done()
+    for entity_id in (NEXT, GROUP_NEXT):
+        assert hass.states.get(entity_id).context.id == opened.id, entity_id
+
+    # Termin: eigener Context ohne Elternteil. Das Ereignis kommt vor den Zuständen, ist also
+    # sein Ursprung: Daran erkennt die Aktivität live den Anlass.
+    await _advance(hass, freezer, 30)
+    timer = events[0].context
+    assert timer.parent_id is None
+    assert timer.origin_event is events[0]
+    assert notify_calls[0].context.id == timer.id
+    for entity_id in entities:
+        assert hass.states.get(entity_id).context.id == timer.id, entity_id
+
+    rain = Context()
+    hass.states.async_set(RAIN, "on", context=rain)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert events[1].data["reason"] == REASON_RAIN
+    assert events[1].context.parent_id == rain.id
+    assert notify_calls[1].context.id == events[1].context.id
+    assert hass.states.get(REMINDER).context.id == events[1].context.id
+
+    closed = Context()
+    hass.states.async_set(WINDOW, "closed", {"friendly_name": "Fenster Bad"}, context=closed)
+    await hass.async_block_till_done()
+    assert hass.states.get(REMINDER).state == "off"
+    for entity_id in entities:
+        assert hass.states.get(entity_id).context.id == closed.id, entity_id
+
+
+async def test_logbook_describe(hass: HomeAssistant) -> None:
+    """Logbuch: Name = Fenster (beim Lüften der Raum) und Grund, Nachricht = Art."""
+    _states(hass)
+    await _start(hass, _room(hass))  # lädt die Texte
+    described = {}
+
+    def describe_event(domain: str, event_type: str, describe) -> None:
+        described[(domain, event_type)] = describe
+
+    logbook.async_describe_events(hass, describe_event)
+    describe = described[(DOMAIN, EVENT_REMINDER)]
+
+    timer = MagicMock(
+        data={
+            "room": "Bad",
+            "window_name": "Fenster Bad",
+            "reason": REASON_TIMER,
+            "reason_text": "open for more than 10 min; no conditions",
+        }
+    )
+    assert describe(timer) == {
+        "name": "Fenster Bad: open for more than 10 min; no conditions",
+        "message": "Reminder",
+    }
+    airing = MagicMock(
+        data={
+            "room": "Bad",
+            "window_name": None,
+            "reason": REASON_CO2_HIGH,
+            "reason_text": "CO₂ above 1200 ppm (1250 ppm), all windows closed",
+        }
+    )
+    assert describe(airing) == {
+        "name": "Bad: CO₂ above 1200 ppm (1250 ppm), all windows closed",
+        "message": "Airing suggested",
+    }
+
+    # Ohne Grund und ohne geladene Texte (Sprache ohne Übersetzung): nur der Name
+    hass.config.language = "fr"
+    assert describe(MagicMock(data={"room": "Bad"})) == {"name": "Bad"}
 
 
 # ----------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.core import Context, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 
@@ -33,4 +34,15 @@ class RoomEntity(Entity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self.async_on_remove(self._manager.async_add_listener(self.async_write_ha_state))
+        self.async_on_remove(self._manager.async_add_listener(self._async_manager_updated))
+
+    @callback
+    def _async_manager_updated(self, context: Context | None) -> None:
+        """Neuen Stand schreiben, mit dem Anlass der Änderung.
+
+        Anlass: die Erinnerung oder die Zustandsänderung, die die Prüfung ausgelöst hat. Das
+        Logbuch zeigt ihn unter „Was ist passiert?“. Ohne Anlass bleibt der bisherige Context.
+        """
+        if context is not None:
+            self.async_set_context(context)
+        self.async_write_ha_state()

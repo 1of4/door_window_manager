@@ -6,7 +6,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import STATE_OFF
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
@@ -42,8 +42,16 @@ class MonitoringSwitch(RoomEntity, SwitchEntity, RestoreEntity):
     def is_on(self) -> bool:
         return self._manager.enabled
 
+    @callback
+    def _async_manager_updated(self, context: Context | None) -> None:
+        """Den Anlass des Managers nicht übernehmen: Der Schalter ändert sich nur, wenn er
+        aufgerufen wird, und behält dafür den Context des Aufrufs (z. B. eines Benutzers)."""
+        self.async_write_ha_state()
+
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self._manager.async_set_enabled(True)
+        # Context des Aufrufs als Anlass weitergeben: Erinnerungen, die dadurch fällig werden,
+        # und die übrigen Entitäten zeigen ihn im Logbuch
+        self._manager.async_set_enabled(True, self._context)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self._manager.async_set_enabled(False)
+        self._manager.async_set_enabled(False, self._context)

@@ -322,7 +322,9 @@
     "co2_low": "{window} ist {state} und CO₂ nur noch {co2} ppm: Die Luft ist frisch, das Fenster kann zu.",
     "co2_high": "CO₂ bei {co2} ppm, alle Fenster zu: Bitte lüften.",
     "reason_co2_low": "CO₂ unter {threshold} ppm ({co2} ppm)",
-    "reason_co2_high": "CO₂ über {threshold} ppm ({co2} ppm), alle Fenster zu"
+    "reason_co2_high": "CO₂ über {threshold} ppm ({co2} ppm), alle Fenster zu",
+    "logbook_reminder": "Erinnerung",
+    "logbook_ventilate": "Lüften empfohlen"
   },
   "issues": {
     "settings_entities_missing": {

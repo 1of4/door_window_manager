@@ -54,6 +54,8 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   > CO₂ bei 1250 ppm, alle Fenster zu: Bitte lüften. Draußen 4,5 °C, drinnen 21,0 °C.
 
 - **Ereignis** `door_window_manager_reminder` bei jeder Erinnerung, für eigene Automationen.
+- **Aktivität (Logbuch):** Unter *Was ist passiert?* steht bei einer Erinnerung ihr Grund, bei
+  anderen Änderungen das Fenster oder der Sensor, der sie ausgelöst hat (siehe *Aktivität*).
 - **Überwachung pro Raum** ein- und ausschaltbar. Wieder eingeschaltet, kommen überfällige
   Erinnerungen sofort.
 - **Gruppen:** mehrere Räume mit gemeinsamen Timern und Bedingungen (z. B. ein Stockwerk), mit
@@ -239,6 +241,31 @@ logger:
   logs:
     custom_components.door_window_manager: info
 ```
+
+## Aktivität
+
+Die Aktivität eines Raums oder einer Gruppe (Geräteseite, Entität) zeigt bei jedem Eintrag
+unter *Was ist passiert?*, wodurch er entstanden ist:
+
+| Eintrag | Was ist passiert? |
+|---|---|
+| *Erinnerung* an, *Nächste Erinnerung* verschoben, weil erinnert wurde | DoorWindowManager mit Fenster und Grund, z. B. „Fenster Bad: länger als 15 min gekippt; außen kälter als innen (…)“, beim Lüften Raum und Grund |
+| *Erinnerung* aus, *Nächste Erinnerung* geändert, weil ein Fenster geöffnet oder geschlossen wurde | Zustandsänderung des Fensters |
+| Änderung nach einem neuen Wert von Temperatur, Heizung, Regen oder CO₂ | Zustandsänderung dieses Sensors |
+| *Überwachung* ein oder aus | wer geschaltet hat (Benutzer, Automation); eine dadurch fällige Erinnerung hat das als Anlass |
+
+Zusätzlich steht jede Erinnerung als eigener Eintrag in der Aktivität der Seitenleiste:
+Fenster und Grund, dazu „Erinnerung“ oder „Lüften empfohlen“. Ihr Anlass ist die Änderung, die
+sie ausgelöst hat (z. B. der Regen); bei einer Frist gibt es keinen. Auf der Geräteseite des Raums
+erscheint dieser Eintrag nicht, dort zeigen ihn die Einträge der Entitäten als Anlass. Lange
+Gründe kürzt die Anzeige ab; vollständig stehen sie im Attribut `reasons` und im Feld
+`reason_text` des Ereignisses.
+
+Technisch: Jede Erinnerung bekommt einen eigenen Context, sein Elternteil ist der Anlass der
+Prüfung. Ihn tragen das Ereignis `door_window_manager_reminder`, der Aufruf von
+`notify.send_message` und der neue Stand der Entitäten von Raum und Gruppe; `logbook.py`
+beschreibt das Ereignis für das Logbuch. Änderungen ohne Erinnerung schreiben die Entitäten mit
+dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppen-Entitäten tun.
 
 ## So arbeitet die Integration
 

@@ -25,6 +25,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import (
     CALLBACK_TYPE,
+    Context,
     CoreState,
     Event,
     EventStateChangedData,
@@ -288,8 +289,13 @@ class RoomManager:
         # Erst nach async_start prüfen: Vorher stellt schon der Schalter „Überwachung“ seinen
         # Stand wieder her, aber Texte und gemerkter Stand fehlen noch.
         self._started = False
+        # Anlass der laufenden Prüfung (Zustandsänderung, Aufruf eines Schalters) und Context
+        # der Erinnerungen, die sie auslöst. Mit ihm schreiben die Entitäten ihren neuen Stand;
+        # das Logbuch zeigt dort so unter „Was ist passiert?“ den Grund (siehe logbook.py).
+        self._cause: Context | None = None
+        self._reminder_context: Context | None = None
         self._texts: dict[str, str] = {}
-        self._listeners: list[CALLBACK_TYPE] = []
+        self._listeners: list[Callable[[Context | None], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_timer: CALLBACK_TYPE | None = None
         self._store = room_store(hass, entry.entry_id)
@@ -352,7 +358,7 @@ class RoomManager:
         ]
         if watched:
             self._unsubs.append(
-                async_track_state_change_event(self.hass, watched, self._async_check)
+                async_track_state_change_event(self.hass, watched, self._async_sensor_changed)
             )
         self._unsubs.append(
             async_dispatcher_connect(
@@ -486,8 +492,10 @@ class RoomManager:
     # ------------------------------------------------------------------
 
     @callback
-    def async_add_listener(self, update_callback: CALLBACK_TYPE) -> Callable[[], None]:
-        """Callback bei Zustandsänderungen registrieren."""
+    def async_add_listener(
+        self, update_callback: Callable[[Context | None], None]
+    ) -> Callable[[], None]:
+        """Callback bei Zustandsänderungen registrieren; er bekommt den Anlass (oder None)."""
         self._listeners.append(update_callback)
 
         @callback
@@ -497,15 +505,18 @@ class RoomManager:
         return remove
 
     @callback
-    def async_set_enabled(self, enabled: bool) -> None:
-        """Überwachung ein-/ausschalten. Wieder an: Überfälliges wird sofort gemeldet."""
+    def async_set_enabled(self, enabled: bool, context: Context | None = None) -> None:
+        """Überwachung ein-/ausschalten. Wieder an: Überfälliges wird sofort gemeldet.
+
+        context: Anlass, z. B. der Aufruf des Schalters durch einen Benutzer.
+        """
         self.enabled = enabled
-        self._async_check()
+        self._async_check(cause=context)
 
     @callback
-    def async_refresh(self) -> None:
+    def async_refresh(self, context: Context | None = None) -> None:
         """Neu prüfen, z. B. nachdem die Gruppe ihre Überwachung umgeschaltet hat."""
-        self._async_check()
+        self._async_check(cause=context)
 
     @property
     def active(self) -> bool:
@@ -639,7 +650,7 @@ class RoomManager:
         level = window_level(new_state)
         if new_state is not None and self._restore(watch, new_state, level):
             # Sensor war beim Start noch nicht da und meldet sich jetzt
-            self._async_check()
+            self._async_check(cause=event.context)
             return
         if level is None:
             # Ohne Wert bleibt die letzte bekannte Stellung (auch ein laufender Timer).
@@ -666,7 +677,12 @@ class RoomManager:
             if watch.reminders == 0 and watch.since is not None:
                 # Noch nicht erinnert: Frist der neuen Stellung, gerechnet ab dem Öffnen
                 watch.due = watch.since + self.durations[level]
-        self._async_check()
+        self._async_check(cause=event.context)
+
+    @callback
+    def _async_sensor_changed(self, event: Event[EventStateChangedData]) -> None:
+        """Temperatur, Heizung, Regen oder CO₂ geändert."""
+        self._async_check(cause=event.context)
 
     def _opened(self, watch: WindowWatch, level: WindowLevel, since: datetime) -> None:
         watch.level = level
@@ -706,17 +722,22 @@ class RoomManager:
     # ------------------------------------------------------------------
 
     @callback
-    def _async_check(self, *_: Any) -> None:
+    def _async_check(self, *_: Any, cause: Context | None = None) -> None:
         """Fällige Erinnerungen senden und den nächsten Termin planen.
 
         Läuft bei jeder Änderung eines Fensters, einer Temperatur, der Heizung,
         des Regens oder des CO₂ und zu jedem Termin. Solange HA oder der Raum startet oder HA
         anhält, wird nur angezeigt; der Start holt die Prüfung nach.
+
+        cause: Context der Zustandsänderung oder des Aufrufs, der die Prüfung auslöst (Termine
+        haben keinen). Die Entitäten schreiben mit ihm, bei einer Erinnerung mit deren Context.
         """
         self._cancel_timer()
         if not self._started or self.hass.state is not CoreState.running:
-            self._notify()
+            self._notify(cause)
             return
+        self._cause = cause
+        self._reminder_context = None
         self._async_check_entities()
         now = dt_util.now()
         active = self.active
@@ -781,7 +802,7 @@ class RoomManager:
                 self.hass, self._async_check, min(upcoming)
             )
         self._async_save_changes()
-        self._notify()
+        self._notify(self._reminder_context or cause)
 
     def _check_co2_high(self, co2: float | None, remind: bool, any_open: bool) -> None:
         """Lüften vorschlagen: CO₂ über dem oberen Wert und alle Fenster zu, einmal je Anstieg.
@@ -968,7 +989,18 @@ class RoomManager:
         self._announce(self._notification_id(watch.entity_id), message, event)
 
     def _announce(self, notification_id: str, message: str, event: dict[str, Any]) -> None:
-        """Ereignis auslösen und Nachrichten verschicken (Temperaturen hängen am Text)."""
+        """Ereignis auslösen und Nachrichten verschicken (Temperaturen hängen am Text).
+
+        Ereignis, Nachricht an die Handys und der neue Stand der Entitäten tragen denselben
+        Context, eigens für die Erinnerungen dieser Prüfung. Sein Elternteil ist der Anlass der
+        Prüfung (z. B. der Regen). Das Logbuch beschreibt das Ereignis (logbook.py) und zeigt
+        so bei diesen Einträgen den Grund.
+        """
+        if self._reminder_context is None:
+            self._reminder_context = Context(
+                parent_id=self._cause.id if self._cause is not None else None
+            )
+        context = self._reminder_context
         if details := self._temperature_text():
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
@@ -980,24 +1012,29 @@ class RoomManager:
             event["reason_text"],
         )
         self.hass.bus.async_fire(
-            EVENT_REMINDER, {"entry_id": self.entry.entry_id, "room": self.name, **event}
+            EVENT_REMINDER,
+            {"entry_id": self.entry.entry_id, "room": self.name, **event},
+            context=context,
         )
         if self.settings[CONF_PERSISTENT]:
             persistent_notification.async_create(self.hass, message, title, notification_id)
         if targets := list(self.settings[CONF_NOTIFY_ENTITIES]):
             self.entry.async_create_background_task(
                 self.hass,
-                self._async_send(targets, title, message),
+                self._async_send(targets, title, message, context),
                 f"{DOMAIN} {self.name} notify",
             )
 
-    async def _async_send(self, targets: list[str], title: str, message: str) -> None:
+    async def _async_send(
+        self, targets: list[str], title: str, message: str, context: Context
+    ) -> None:
         try:
             await self.hass.services.async_call(
                 "notify",
                 "send_message",
                 {ATTR_ENTITY_ID: targets, "message": message, "title": title},
                 blocking=True,
+                context=context,
             )
         except (HomeAssistantError, vol.Invalid) as err:
             LOGGER.warning(
@@ -1047,9 +1084,9 @@ class RoomManager:
             self._unsub_timer = None
 
     @callback
-    def _notify(self) -> None:
-        """Eigene Entitäten und die der Gruppe aktualisieren."""
+    def _notify(self, context: Context | None = None) -> None:
+        """Eigene Entitäten und die der Gruppe aktualisieren; context: Anlass der Änderung."""
         for update_callback in list(self._listeners):
-            update_callback()
+            update_callback(context)
         if self.group_entry_id is not None:
-            async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATED, self.entry.entry_id)
+            async_dispatcher_send(self.hass, SIGNAL_ROOM_UPDATED, self.entry.entry_id, context)

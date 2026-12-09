@@ -322,7 +322,9 @@
     "co2_low": "{window} is {state} and CO₂ is down to {co2} ppm: the air is fresh, the window can be closed.",
     "co2_high": "CO₂ is at {co2} ppm with all windows closed: time to air the room.",
     "reason_co2_low": "CO₂ below {threshold} ppm ({co2} ppm)",
-    "reason_co2_high": "CO₂ above {threshold} ppm ({co2} ppm), all windows closed"
+    "reason_co2_high": "CO₂ above {threshold} ppm ({co2} ppm), all windows closed",
+    "logbook_reminder": "Reminder",
+    "logbook_ventilate": "Airing suggested"
   },
   "issues": {
     "settings_entities_missing": {

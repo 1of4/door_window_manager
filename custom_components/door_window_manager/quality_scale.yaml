@@ -1,5 +1,5 @@
 # Integration Quality Scale: https://contributors.home-assistant.io/core/quality-scale/rules/
-# Stand 0.8.0: Bronze, Silber und Gold erfüllt. Hassfest prüft diese
+# Stand 0.9.0: Bronze, Silber und Gold erfüllt. Hassfest prüft diese
 # Datei nur bei Core-Integrationen, hier dient sie als Checkliste.
 rules:
   # Bronze

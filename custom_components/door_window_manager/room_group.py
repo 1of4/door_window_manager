@@ -22,7 +22,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
@@ -69,7 +69,7 @@ class GroupManager:
         self.entry = entry
         self.name = entry.title
         self.members = group_members(entry)
-        self._listeners: list[CALLBACK_TYPE] = []
+        self._listeners: list[Callable[[Context | None], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
 
     # ------------------------------------------------------------------
@@ -97,10 +97,10 @@ class GroupManager:
             self._unsubs.pop()()
 
     @callback
-    def _async_room_updated(self, entry_id: str) -> None:
-        """Fenster eines Raums geändert."""
+    def _async_room_updated(self, entry_id: str, context: Context | None) -> None:
+        """Fenster eines Raums geändert; context: Anlass (z. B. die Erinnerung des Raums)."""
         if entry_id in self.members:
-            self._notify()
+            self._notify(context)
 
     @callback
     def _async_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
@@ -113,7 +113,9 @@ class GroupManager:
     # ------------------------------------------------------------------
 
     @callback
-    def async_add_listener(self, update_callback: CALLBACK_TYPE) -> Callable[[], None]:
+    def async_add_listener(
+        self, update_callback: Callable[[Context | None], None]
+    ) -> Callable[[], None]:
         self._listeners.append(update_callback)
 
         @callback
@@ -131,12 +133,15 @@ class GroupManager:
         return self.enabled
 
     @callback
-    def async_set_enabled(self, enabled: bool) -> None:
-        """Überwachung der Gruppe ein/aus. Wieder an: Überfälliges der Räume wird gemeldet."""
+    def async_set_enabled(self, enabled: bool, context: Context | None = None) -> None:
+        """Überwachung der Gruppe ein/aus. Wieder an: Überfälliges der Räume wird gemeldet.
+
+        context: Anlass, z. B. der Aufruf des Schalters durch einen Benutzer.
+        """
         self.hass.data.setdefault(DATA_GROUP_ENABLED, {})[self.entry.entry_id] = enabled
         for manager in self.member_managers():
-            manager.async_refresh()
-        self._notify()
+            manager.async_refresh(context)
+        self._notify(context)
 
     def member_managers(self) -> list[RoomManager]:
         """Geladene Räume der Gruppe."""
@@ -188,6 +193,6 @@ class GroupManager:
         }
 
     @callback
-    def _notify(self) -> None:
+    def _notify(self, context: Context | None = None) -> None:
         for update_callback in list(self._listeners):
-            update_callback()
+            update_callback(context)
