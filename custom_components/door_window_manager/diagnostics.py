@@ -10,7 +10,12 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from . import DoorWindowManagerConfigEntry
-from .const import CONF_NOTIFY_ENTITIES, CONF_OUTDOOR_TEMPERATURE, CONF_RAIN_SENSOR
+from .const import (
+    CONF_ANNOUNCE_ENTITIES,
+    CONF_NOTIFY_ENTITIES,
+    CONF_OUTDOOR_TEMPERATURE,
+    CONF_RAIN_SENSOR,
+)
 from .room import RoomManager
 from .room_group import GroupManager
 from .settings import is_settings, missing_entities
@@ -33,6 +38,7 @@ async def async_get_config_entry_diagnostics(
             entry.options.get(CONF_OUTDOOR_TEMPERATURE),
             entry.options.get(CONF_RAIN_SENSOR),
             *entry.options.get(CONF_NOTIFY_ENTITIES, []),
+            *entry.options.get(CONF_ANNOUNCE_ENTITIES, []),
         ]
         result["entity_states"] = {
             entity_id: state.state if (state := hass.states.get(entity_id)) else None

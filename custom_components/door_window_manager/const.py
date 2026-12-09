@@ -22,10 +22,13 @@ SETTINGS_TITLE: Final = "Einstellungen"
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
 CONF_RAIN_SENSOR: Final = "rain_sensor"
 CONF_NOTIFY_ENTITIES: Final = "notify_entities"
+# Durchsagen (z. B. Alexa): bekommen keine Hinweise, nur Warnungen und Kritisches
+CONF_ANNOUNCE_ENTITIES: Final = "announce_entities"
 CONF_PERSISTENT: Final = "persistent_notification"
 
 DEFAULT_SETTINGS: Final[dict[str, Any]] = {
     CONF_NOTIFY_ENTITIES: [],
+    CONF_ANNOUNCE_ENTITIES: [],
     CONF_PERSISTENT: True,
 }
 
@@ -116,6 +119,35 @@ REASON_TIMER: Final = "timer"
 REASON_RAIN: Final = "rain"
 REASON_CO2_LOW: Final = "co2_low"  # Fenster offen, CO₂ unter den unteren Wert gefallen
 REASON_CO2_HIGH: Final = "co2_high"  # Fenster zu, CO₂ über dem oberen Wert: lüften
+
+# Wichtigkeit einer Erinnerung, fest nach ihrer Art. Sie bestimmt die Empfänger (kritisch: auch
+# in Räumen mit Besitzer an alle; Hinweise nicht an die Durchsagen) und die Dringlichkeit in der
+# Handy-App.
+LEVEL_HINT: Final = "hint"
+LEVEL_WARNING: Final = "warning"
+LEVEL_CRITICAL: Final = "critical"
+LEVELS: Final = (LEVEL_HINT, LEVEL_WARNING, LEVEL_CRITICAL)
+REASON_LEVELS: Final = {
+    REASON_TIMER: LEVEL_WARNING,
+    REASON_RAIN: LEVEL_CRITICAL,
+    REASON_CO2_LOW: LEVEL_HINT,
+    REASON_CO2_HIGH: LEVEL_HINT,
+}
+# Zusatzdaten der Handy-App je Wichtigkeit (geht nur über notify.mobile_app_<Gerät>, nicht über
+# notify.send_message). iOS: Hinweis leise, kritisch durchbricht Stumm und Fokus (braucht die
+# Erlaubnis für kritische Mitteilungen); Android: kritisch sofort zustellen.
+PUSH_DATA: Final[dict[str, dict[str, Any]]] = {
+    LEVEL_HINT: {"push": {"interruption-level": "passive"}},
+    LEVEL_WARNING: {"push": {"interruption-level": "active"}},
+    LEVEL_CRITICAL: {
+        "push": {
+            "interruption-level": "critical",
+            "sound": {"name": "default", "critical": 1, "volume": 1.0},
+        },
+        "ttl": 0,
+        "priority": "high",
+    },
+}
 # Lüften wird erst wieder vorgeschlagen, wenn CO₂ so weit (ppm) unter den oberen Wert gefallen ist
 CO2_HYSTERESIS: Final = 100
 # Benachrichtigung in HA zum Lüften: f"{DOMAIN}_{Eintrags-ID}_{CO2_NOTIFICATION}"

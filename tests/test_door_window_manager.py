@@ -17,7 +17,8 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
 )
-from homeassistant.core import Context, CoreState, HomeAssistant, State
+from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import (
     device_registry as dr,
@@ -35,6 +36,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.door_window_manager import config_flow, diagnostics, logbook
 from custom_components.door_window_manager.const import (
+    CONF_ANNOUNCE_ENTITIES,
     CONF_CO2,
     CONF_CO2_HIGH,
     CONF_CO2_LOW,
@@ -71,6 +73,9 @@ from custom_components.door_window_manager.const import (
     ENTRY_TYPE_SETTINGS,
     EVENT_REMINDER,
     GROUP_KEYS,
+    LEVEL_CRITICAL,
+    LEVEL_HINT,
+    LEVEL_WARNING,
     REASON_CO2_HIGH,
     REASON_CO2_LOW,
     REASON_RAIN,
@@ -86,6 +91,7 @@ from custom_components.door_window_manager.room import (
 from custom_components.door_window_manager.settings import (
     DATA_GROUP_ENABLED,
     heating_active,
+    mobile_app_service,
     is_raining,
     read_number,
     read_temperature,
@@ -253,6 +259,7 @@ async def test_reminder_tilted_with_repeat(
         "state": "tilted",
         "minutes": 30,
         "reason": REASON_TIMER,
+        "level": LEVEL_WARNING,
         "reason_text": "tilted for more than 30 min; no conditions",
         "count": 1,
     }
@@ -639,6 +646,7 @@ async def test_co2_low_reminds_once_per_opening(
         "state": "open",
         "minutes": 3,
         "reason": REASON_CO2_LOW,
+        "level": LEVEL_HINT,
         "reason_text": reason,
         "count": 0,
         "co2": 590,
@@ -727,6 +735,7 @@ async def test_co2_high_suggests_airing(
             "state": None,
             "minutes": None,
             "reason": REASON_CO2_HIGH,
+            "level": LEVEL_HINT,
             "reason_text": "CO₂ above 1200 ppm (1250 ppm), all windows closed",
             "count": None,
             "co2": 1250,
@@ -2339,7 +2348,11 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     runtime = result["runtime"]
     assert runtime["group"] == group.entry_id
     assert runtime["owners"] == []
-    assert runtime["notify_targets"] == [PHONE]
+    assert runtime["notify_targets"] == {
+        LEVEL_HINT: [PHONE],
+        LEVEL_WARNING: [PHONE],
+        LEVEL_CRITICAL: [PHONE],
+    }
     assert runtime["effective_settings"]["quiet"] == ["22:00", "06:00"]
     assert runtime["effective_settings"]["quiet_rain"] is False
     assert runtime["entity_states"][WINDOW] == "tilted"
@@ -2424,10 +2437,10 @@ async def test_owner_gets_messages(
     await _advance(hass, freezer, 10)
     assert _targets(notify_calls, "Bad") == [["notify.alex_handy"]]
     assert _targets(notify_calls, "Küche") == [everyone]
-    assert "Bad: Erinnerung (timer) an notify.alex_handy – " in caplog.text
+    assert "Bad: Erinnerung (timer, warning) an notify.alex_handy – " in caplog.text
     result = await diagnostics.async_get_config_entry_diagnostics(hass, room)
     assert result["runtime"]["owners"] == [OWNER]  # bis 0.10.0 als Text gespeichert
-    assert result["runtime"]["notify_targets"] == ["notify.alex_handy"]
+    assert result["runtime"]["notify_targets"][LEVEL_WARNING] == ["notify.alex_handy"]
     assert _room_issue(hass, room) is None
 
     # Keins seiner Geräte in den Einstellungen: alle seine Geräte
@@ -2519,3 +2532,109 @@ async def test_owner_form_and_values(hass: HomeAssistant) -> None:
     assert room_owners(None) == room_owners("") == room_owners([]) == []
     assert room_owners("person.alex") == ["person.alex"]
     assert room_owners(("person.alex",)) == ["person.alex"]
+
+
+# ----------------------------------------------------------------------
+# Wichtigkeit
+# ----------------------------------------------------------------------
+
+ECHO = "notify.echo_durchsagen"
+
+
+async def test_level_recipients(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Hinweis nicht an die Durchsagen; Kritisch auch im Raum mit Besitzer an alle."""
+    _states(hass)
+    phone = _device(hass, "alex_handy")
+    hass.states.async_set(OWNER, "home", {"device_trackers": [phone]})
+    _settings(hass, **{CONF_NOTIFY_ENTITIES: [PHONE], CONF_ANNOUNCE_ENTITIES: [ECHO]})
+    owned = _room(hass, **{CONF_OWNER: [OWNER], CONF_COND_RAIN: True})
+    free = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
+    await _start(hass, owned)
+
+    assert {
+        level: owned.runtime_data.notify_targets(level) for level in (LEVEL_HINT, LEVEL_WARNING)
+    } == {LEVEL_HINT: ["notify.alex_handy"], LEVEL_WARNING: ["notify.alex_handy"]}
+    assert owned.runtime_data.notify_targets(LEVEL_CRITICAL) == ["notify.alex_handy", PHONE, ECHO]
+    assert free.runtime_data.notify_targets(LEVEL_HINT) == [PHONE]
+    assert free.runtime_data.notify_targets(LEVEL_WARNING) == [PHONE, ECHO]
+    assert free.runtime_data.notify_targets(LEVEL_CRITICAL) == [PHONE, ECHO]
+
+    # Regen im Raum mit Besitzer: kritisch, an alle
+    events = async_capture_events(hass, EVENT_REMINDER)
+    await _set(hass, WINDOW, "open")
+    await _set(hass, RAIN, "on")
+    assert events[-1].data["level"] == LEVEL_CRITICAL
+    assert _targets(notify_calls, "Bad") == [["notify.alex_handy", PHONE, ECHO]]
+
+
+async def test_mobile_app_urgency(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Handy-App über ihren Dienst mit Dringlichkeit, andere über notify.send_message."""
+    _states(hass)
+    registry = er.async_get(hass)
+    app = MockConfigEntry(domain="mobile_app", data={"device_name": "Alex Handy"})
+    app.add_to_hass(hass)
+    registry.async_get_or_create(
+        "notify", "mobile_app", "a", config_entry=app, suggested_object_id="alex_handy"
+    )
+    # Ohne Dienst, ohne Gerätename, ohne Eintrag: über notify.send_message
+    registry.async_get_or_create(
+        "notify", "mobile_app", "b", config_entry=app, suggested_object_id="ohne_dienst"
+    )
+    unnamed = MockConfigEntry(domain="mobile_app", data={})
+    unnamed.add_to_hass(hass)
+    registry.async_get_or_create(
+        "notify", "mobile_app", "c", config_entry=unnamed, suggested_object_id="ohne_name"
+    )
+    registry.async_get_or_create("notify", "mobile_app", "d", suggested_object_id="ohne_eintrag")
+    app_calls = async_mock_service(hass, "notify", "mobile_app_alex_handy")
+    assert mobile_app_service(hass, "notify.alex_handy") == "mobile_app_alex_handy"
+    assert mobile_app_service(hass, "notify.ohne_dienst") == "mobile_app_alex_handy"
+    assert mobile_app_service(hass, PHONE) is None
+
+    targets = [PHONE, "notify.alex_handy", "notify.ohne_name", "notify.ohne_eintrag"]
+    _settings(hass, **{CONF_NOTIFY_ENTITIES: targets})
+    room = _room(hass, **{CONF_COND_RAIN: True, CONF_CO2: CO2, CONF_COND_CO2_HIGH: True})
+    hass.states.async_set(CO2, "800")
+    await _start(hass, room)
+
+    # Hinweis (CO₂ hoch): leise
+    await _set(hass, CO2, "1300")
+    assert app_calls[-1].data["data"] == {"push": {"interruption-level": "passive"}}
+    assert notify_calls[-1].data["entity_id"] == [PHONE, "notify.ohne_name", "notify.ohne_eintrag"]
+    # Warnung (Timer): normal
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert app_calls[-1].data == {
+        "message": notify_calls[-1].data["message"],
+        "title": "Bad",
+        "data": {"push": {"interruption-level": "active"}},
+    }
+    # Kritisch (Regen): kritische Mitteilung
+    await _set(hass, RAIN, "on")
+    assert app_calls[-1].data["data"] == {
+        "push": {
+            "interruption-level": "critical",
+            "sound": {"name": "default", "critical": 1, "volume": 1.0},
+        },
+        "ttl": 0,
+        "priority": "high",
+    }
+    assert len(app_calls) == len(notify_calls) == 3
+    assert app_calls[-1].context.id == notify_calls[-1].context.id
+
+    # Fehler beim Dienst der Handy-App: protokolliert, die anderen bekommen die Nachricht
+    async def _fail(call: ServiceCall) -> None:
+        raise HomeAssistantError("nicht erreichbar")
+
+    hass.services.async_register("notify", "mobile_app_alex_handy", _fail)
+    await _set(hass, RAIN, "off")
+    await _set(hass, RAIN, "on")
+    assert "Nachricht an notify.alex_handy nicht gesendet: nicht erreichbar" in caplog.text
+    assert len(notify_calls) == 4

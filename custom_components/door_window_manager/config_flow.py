@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_ANNOUNCE_ENTITIES,
     CONF_CO2,
     CONF_CO2_HIGH,
     CONF_CO2_LOW,
@@ -149,6 +150,9 @@ def settings_schema(values: Mapping[str, Any]) -> vol.Schema:
             ): RAIN_SELECTOR,
             vol.Optional(
                 CONF_NOTIFY_ENTITIES, description=_suggested(values, CONF_NOTIFY_ENTITIES)
+            ): NOTIFY_SELECTOR,
+            vol.Optional(
+                CONF_ANNOUNCE_ENTITIES, description=_suggested(values, CONF_ANNOUNCE_ENTITIES)
             ): NOTIFY_SELECTOR,
             vol.Required(
                 CONF_PERSISTENT, default=values.get(CONF_PERSISTENT, DEFAULT_SETTINGS[CONF_PERSISTENT])

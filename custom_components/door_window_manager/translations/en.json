@@ -17,12 +17,14 @@
           "outdoor_temperature": "Outdoor temperature",
           "rain_sensor": "Rain sensor",
           "notify_entities": "Notify",
+          "announce_entities": "Announcements",
           "persistent_notification": "Notification in Home Assistant"
         },
         "data_description": {
           "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
           "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
-          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected; for a room with owners only to the owners' devices.",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. They get every reminder; for a room with owners only critical ones (rain), the others go only to the owners' devices there. The mobile app shows hints (CO₂) quietly and critical ones as critical alerts.",
+          "announce_entities": "Notify entities for announcements, e.g. Alexa. They get warnings (window open too long) and critical reminders (rain), no hints (CO₂); for a room with owners only critical ones.",
           "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
         }
       },
@@ -152,12 +154,14 @@
           "outdoor_temperature": "Outdoor temperature",
           "rain_sensor": "Rain sensor",
           "notify_entities": "Notify",
+          "announce_entities": "Announcements",
           "persistent_notification": "Notification in Home Assistant"
         },
         "data_description": {
           "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
           "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
-          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. Every reminder goes to all selected; for a room with owners only to the owners' devices.",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. They get every reminder; for a room with owners only critical ones (rain), the others go only to the owners' devices there. The mobile app shows hints (CO₂) quietly and critical ones as critical alerts.",
+          "announce_entities": "Notify entities for announcements, e.g. Alexa. They get warnings (window open too long) and critical reminders (rain), no hints (CO₂); for a room with owners only critical ones.",
           "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
         }
       },

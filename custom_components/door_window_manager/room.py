@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from enum import IntEnum
@@ -48,6 +49,7 @@ from homeassistant.util.hass_dict import HassKey
 from .const import (
     CO2_HYSTERESIS,
     CO2_NOTIFICATION,
+    CONF_ANNOUNCE_ENTITIES,
     CONF_CO2,
     CONF_CO2_HIGH,
     CONF_CO2_LOW,
@@ -77,9 +79,14 @@ from .const import (
     DEFAULT_ROOM,
     DOMAIN,
     EVENT_REMINDER,
+    LEVEL_CRITICAL,
+    LEVEL_HINT,
+    LEVELS,
     LOGGER,
+    PUSH_DATA,
     REASON_CO2_HIGH,
     REASON_CO2_LOW,
+    REASON_LEVELS,
     REASON_RAIN,
     REASON_TIMER,
     RESTART_MAX_DOWNTIME,
@@ -100,6 +107,7 @@ from .settings import (
     is_raining,
     is_settings,
     missing_entities,
+    mobile_app_service,
     person_notify_entities,
     read_number,
     read_temperature,
@@ -871,7 +879,7 @@ class RoomManager:
         return {
             "group": self.group_entry_id,
             "owners": self.owners,
-            "notify_targets": self.notify_targets(),
+            "notify_targets": {level: self.notify_targets(level) for level in LEVELS},
             "enabled": self.enabled,
             "active": self.active,
             "effective_settings": {
@@ -1003,7 +1011,7 @@ class RoomManager:
         Ereignis, Nachricht an die Handys und der neue Stand der Entitäten tragen denselben
         Context, eigens für die Erinnerungen dieser Prüfung. Sein Elternteil ist der Anlass der
         Prüfung (z. B. der Regen). Das Logbuch beschreibt das Ereignis (logbook.py) und zeigt
-        so bei diesen Einträgen den Grund.
+        so bei diesen Einträgen den Grund. Die Wichtigkeit folgt aus der Art (REASON_LEVELS).
         """
         if self._reminder_context is None:
             self._reminder_context = Context(
@@ -1013,11 +1021,13 @@ class RoomManager:
         if details := self._temperature_text():
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
-        targets = self.notify_targets()
+        level = event["level"] = REASON_LEVELS[event["reason"]]
+        targets = self.notify_targets(level)
         LOGGER.info(
-            "%s: Erinnerung (%s) an %s – %s Grund: %s",
+            "%s: Erinnerung (%s, %s) an %s – %s Grund: %s",
             self.name,
             event["reason"],
+            level,
             ", ".join(targets) or "-",
             message,
             event["reason_text"],
@@ -1032,18 +1042,30 @@ class RoomManager:
         if targets:
             self.entry.async_create_background_task(
                 self.hass,
-                self._async_send(targets, title, message, context),
+                self._async_send(targets, title, message, context, level),
                 f"{DOMAIN} {self.name} notify",
             )
 
-    def notify_targets(self) -> list[str]:
-        """Empfänger der Nachrichten aufs Handy.
+    def notify_targets(self, level: str) -> list[str]:
+        """Empfänger einer Nachricht der Wichtigkeit level.
 
-        Ohne Besitzer alle aus den Einstellungen. Mit Besitzern nur ihre Geräte, je Person: die
-        davon, die in den Einstellungen stehen, steht keins dort, alle ihre. Findet sich bei
-        keiner ein Gerät (Person gelöscht oder ohne Gerät mit Benachrichtigung), wieder alle aus
-        den Einstellungen, damit die Erinnerung nicht verloren geht.
+        Ohne Besitzer alle aus „Benachrichtigen“ und, außer bei Hinweisen, die Durchsagen. Mit
+        Besitzern nur ihre Geräte (_owner_targets), kritische Nachrichten zusätzlich an alle.
+        Findet sich bei keinem Besitzer ein Gerät, wie ohne Besitzer, damit die Erinnerung nicht
+        verloren geht.
         """
+        everyone = list(self.settings[CONF_NOTIFY_ENTITIES])
+        if level != LEVEL_HINT:
+            everyone += self.settings[CONF_ANNOUNCE_ENTITIES]
+        owned = self._owner_targets()
+        if owned and level != LEVEL_CRITICAL:
+            return owned
+        return list(dict.fromkeys([*owned, *everyone]))
+
+    def _owner_targets(self) -> list[str]:
+        """Geräte der Besitzer, je Person: die davon, die unter „Benachrichtigen“ stehen, steht
+        keins dort, alle ihre. Leer ohne Besitzer oder wenn sich keins findet (Person gelöscht
+        oder ohne Gerät mit Benachrichtigung)."""
         targets = list(self.settings[CONF_NOTIFY_ENTITIES])
         found: list[str] = []
         for owner in self.owners:
@@ -1059,23 +1081,31 @@ class RoomManager:
             for target in [target for target in targets if target in own] or own:
                 if target not in found:
                     found.append(target)
-        return found or targets
+        return found
 
     async def _async_send(
-        self, targets: list[str], title: str, message: str, context: Context
+        self, targets: list[str], title: str, message: str, context: Context, level: str
     ) -> None:
-        try:
-            await self.hass.services.async_call(
-                "notify",
-                "send_message",
-                {ATTR_ENTITY_ID: targets, "message": message, "title": title},
-                blocking=True,
-                context=context,
-            )
-        except (HomeAssistantError, vol.Invalid) as err:
-            LOGGER.warning(
-                "%s: Nachricht an %s nicht gesendet: %s", self.name, ", ".join(targets), err
-            )
+        """Nachricht verschicken: Handy-Apps über ihren Dienst mit der Dringlichkeit der
+        Wichtigkeit (PUSH_DATA), alle anderen zusammen über notify.send_message."""
+        calls: list[tuple[str, dict[str, Any], str]] = []
+        plain: list[str] = []
+        for target in targets:
+            if service := mobile_app_service(self.hass, target):
+                data = {"message": message, "title": title, "data": deepcopy(PUSH_DATA[level])}
+                calls.append((service, data, target))
+            else:
+                plain.append(target)
+        if plain:
+            data = {ATTR_ENTITY_ID: plain, "message": message, "title": title}
+            calls.insert(0, ("send_message", data, ", ".join(plain)))
+        for service, data, label in calls:
+            try:
+                await self.hass.services.async_call(
+                    "notify", service, data, blocking=True, context=context
+                )
+            except (HomeAssistantError, vol.Invalid) as err:
+                LOGGER.warning("%s: Nachricht an %s nicht gesendet: %s", self.name, label, err)
 
     def _notification_id(self, key: str) -> str:
         """Benachrichtigung in HA: je Fenster (Entitäts-ID) und eine zum Lüften."""

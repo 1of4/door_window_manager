@@ -17,12 +17,14 @@
           "outdoor_temperature": "Außentemperatur",
           "rain_sensor": "Regensensor",
           "notify_entities": "Benachrichtigen",
+          "announce_entities": "Durchsagen",
           "persistent_notification": "Benachrichtigung in Home Assistant"
         },
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an die Geräte der Besitzer.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Bekommen jede Erinnerung; in einem Raum mit Besitzer nur kritische (Regen), die übrigen gehen dort nur an die Geräte der Besitzer. Die Handy-App zeigt Hinweise (CO₂) leise und Kritisches als kritische Mitteilung.",
+          "announce_entities": "Benachrichtigungs-Entitäten für Durchsagen, z. B. Alexa. Bekommen Warnungen (Fenster zu lange offen) und Kritisches (Regen), keine Hinweise (CO₂); in einem Raum mit Besitzer nur Kritisches.",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
         }
       },
@@ -152,12 +154,14 @@
           "outdoor_temperature": "Außentemperatur",
           "rain_sensor": "Regensensor",
           "notify_entities": "Benachrichtigen",
+          "announce_entities": "Durchsagen",
           "persistent_notification": "Benachrichtigung in Home Assistant"
         },
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Jede Erinnerung geht an alle ausgewählten, in einem Raum mit Besitzer nur an die Geräte der Besitzer.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Bekommen jede Erinnerung; in einem Raum mit Besitzer nur kritische (Regen), die übrigen gehen dort nur an die Geräte der Besitzer. Die Handy-App zeigt Hinweise (CO₂) leise und Kritisches als kritische Mitteilung.",
+          "announce_entities": "Benachrichtigungs-Entitäten für Durchsagen, z. B. Alexa. Bekommen Warnungen (Fenster zu lange offen) und Kritisches (Regen), keine Hinweise (CO₂); in einem Raum mit Besitzer nur Kritisches.",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
         }
       },

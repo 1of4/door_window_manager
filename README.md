@@ -46,7 +46,8 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
 - **Benachrichtigung:** an ausgewählte Notify-Entitäten (z. B. Handy-App, Alexa) und auf Wunsch
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
   zu ist. Hat ein Raum **Besitzer** (Personen in Home Assistant), gehen seine Nachrichten nur an
-  deren Geräte (siehe *Besitzer*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
+  deren Geräte (siehe *Besitzer*). Jede Erinnerung hat eine **Wichtigkeit** (Hinweis, Warnung,
+  Kritisch), die Empfänger und Dringlichkeit in der Handy-App bestimmt (siehe *Wichtigkeit*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
   Fenster, Dauer und Temperaturen:
 
   > **Bad**
@@ -104,7 +105,8 @@ tragen danach den neuen Namen.
 |---|---|---|
 | Außentemperatur | Sensor oder Wetter-Entität | – |
 | Regensensor | Binärsensor | – |
-| Benachrichtigen | Notify-Entitäten, jede Erinnerung geht an alle (in einem Raum mit Besitzer nur an die Geräte der Besitzer) | – |
+| Benachrichtigen | Notify-Entitäten, z. B. Handy-App; bekommen jede Erinnerung (in einem Raum mit Besitzer nur kritische, siehe *Wichtigkeit*) | – |
+| Durchsagen | Notify-Entitäten für Durchsagen, z. B. Alexa; bekommen Warnungen und Kritisches, keine Hinweise (in einem Raum mit Besitzer nur Kritisches) | – |
 | Benachrichtigung in Home Assistant | Zusätzlich unter Benachrichtigungen anzeigen | an |
 
 **Raum**
@@ -163,10 +165,33 @@ die Nachricht geht an die Geräte aller Besitzer:
    Reparaturhinweis. Findet sich bei keinem Besitzer ein Gerät, gehen die Nachrichten wie ohne
    Besitzer an alle aus den Einstellungen, damit keine Erinnerung verloren geht.
 
-Die Benachrichtigung in Home Assistant und das Ereignis bleiben, wie sie sind. Die Geräte werden
-bei jeder Nachricht neu bestimmt; ändern sich die Personen, muss der Raum nicht neu laden. Welche
-Geräte gerade gelten, zeigt die Diagnose (`runtime.notify_targets`); das INFO-Log nennt sie bei
-jeder Erinnerung.
+Kritische Erinnerungen (Regen) gehen zusätzlich an alle aus den Einstellungen (siehe
+*Wichtigkeit*). Die Benachrichtigung in Home Assistant und das Ereignis bleiben, wie sie sind. Die
+Geräte werden bei jeder Nachricht neu bestimmt; ändern sich die Personen, muss der Raum nicht neu
+laden. Welche Geräte gerade gelten, zeigt die Diagnose (`runtime.notify_targets`, je
+Wichtigkeit); das INFO-Log nennt sie bei jeder Erinnerung.
+
+## Wichtigkeit
+
+Jede Erinnerung hat eine feste Wichtigkeit nach ihrer Art:
+
+| Wichtigkeit | Erinnerung | Raum ohne Besitzer | Raum mit Besitzer | Handy-App |
+|---|---|---|---|---|
+| Hinweis (`hint`) | CO₂ hoch (Lüften), CO₂ gesunken | Benachrichtigen | nur Besitzer | leise (iOS `passive`) |
+| Warnung (`warning`) | Fenster zu lange offen oder gekippt, auch Wiederholungen | Benachrichtigen + Durchsagen | nur Besitzer | normal (iOS `active`) |
+| Kritisch (`critical`) | Regen | Benachrichtigen + Durchsagen | Besitzer + Benachrichtigen + Durchsagen | kritische Mitteilung |
+
+- Handy-App: An Notify-Entitäten der Home-Assistant-App geht die Nachricht über deren Dienst
+  `notify.mobile_app_<Gerät>` mit `data.push.interruption-level`; nur so kommt die Dringlichkeit
+  mit (`notify.send_message` kennt keine Zusatzdaten). Kritisch ist zusätzlich ein kritischer Ton
+  (`push.sound.critical: 1`) und für Android `ttl: 0`, `priority: high`. Kritische Mitteilungen
+  durchbrechen auf dem iPhone Stumm und Fokus, wenn sie in der App erlaubt sind (*Einstellungen →
+  Mitteilungen → Home Assistant → Kritische Hinweise*).
+- Alle anderen Notify-Entitäten (z. B. Alexa) bekommen die Nachricht wie bisher über
+  `notify.send_message`, ohne Dringlichkeit.
+- Die Benachrichtigung in Home Assistant gibt es bei jeder Wichtigkeit. Das Ereignis nennt sie im
+  Feld `level`, das INFO-Log bei jeder Erinnerung, die Diagnose zeigt die Empfänger je Wichtigkeit
+  (`runtime.notify_targets`).
 
 ## Gruppen
 
@@ -216,6 +241,7 @@ Bei jeder Erinnerung und jedem Vorschlag zum Lüften feuert `door_window_manager
 | `state` | `open` oder `tilted` |
 | `minutes` | Minuten seit dem Öffnen |
 | `reason` | `timer`, `rain`, `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
+| `level` | Wichtigkeit: `hint`, `warning` oder `critical` (siehe *Wichtigkeit*) |
 | `reason_text` | Grund als Text in der Sprache von Home Assistant (siehe *Grund einer Erinnerung*) |
 | `count` | Erinnerungen per Timer seit dem Öffnen |
 | `co2` | Nur bei `co2_low` und `co2_high`: CO₂ in ppm |

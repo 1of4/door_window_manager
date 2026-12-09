@@ -8,9 +8,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.util import slugify
 from homeassistant.util.hass_dict import HassKey
 
 from .const import (
+    CONF_ANNOUNCE_ENTITIES,
     CONF_ENTRY_TYPE,
     CONF_MEMBERS,
     CONF_NOTIFY_ENTITIES,
@@ -176,6 +178,22 @@ def person_notify_entities(hass: HomeAssistant, person_id: str) -> list[str]:
     )
 
 
+def mobile_app_service(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Dienst der Handy-App (notify.mobile_app_<Gerät>) zu einer ihrer Notify-Entitäten.
+
+    Nur über ihn gehen Zusatzdaten wie die Dringlichkeit mit, notify.send_message kennt keine.
+    None für andere Entitäten oder wenn es den Dienst nicht gibt.
+    """
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None or entry.platform != "mobile_app" or entry.config_entry_id is None:
+        return None
+    app = hass.config_entries.async_get_entry(entry.config_entry_id)
+    if app is None or not (device_name := app.data.get("device_name")):
+        return None
+    service = f"mobile_app_{slugify(device_name)}"
+    return service if hass.services.has_service("notify", service) else None
+
+
 def is_raining(hass: HomeAssistant, entity_id: str | None) -> bool:
     """Regensensor meldet Regen („on“)."""
     if not entity_id or (state := hass.states.get(entity_id)) is None:
@@ -229,12 +247,13 @@ def async_update_missing_issue(
 
 @callback
 def async_check_settings_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Außentemperatur, Regensensor und Benachrichtigungsziele der Einstellungen prüfen."""
+    """Außentemperatur, Regensensor, Benachrichtigungsziele und Durchsagen prüfen."""
     options = entry.options
     entities = [
         options.get(CONF_OUTDOOR_TEMPERATURE),
         options.get(CONF_RAIN_SENSOR),
         *options.get(CONF_NOTIFY_ENTITIES, []),
+        *options.get(CONF_ANNOUNCE_ENTITIES, []),
     ]
     async_update_missing_issue(
         hass, SETTINGS_ISSUE, SETTINGS_ISSUE, missing_entities(hass, entities)
