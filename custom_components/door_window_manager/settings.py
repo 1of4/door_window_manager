@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_CLOSED, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import slugify
@@ -18,6 +18,7 @@ from .const import (
     CONF_NOTIFY_ENTITIES,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_RAIN_SENSOR,
+    COVER_MANAGER,
     DEFAULT_ROOM,
     DEFAULT_SETTINGS,
     DOMAIN,
@@ -192,6 +193,49 @@ def mobile_app_service(hass: HomeAssistant, entity_id: str) -> str | None:
         return None
     service = f"mobile_app_{slugify(device_name)}"
     return service if hass.services.has_service("notify", service) else None
+
+
+# CoverManager: Rollladen in den Daten, Kontakte und Lüftungsposition in den Optionen eines
+# Rollladen-Eintrags (Gruppen haben keinen Rollladen); Voreinstellung der Lüftungsposition
+CM_COVER = "cover"
+CM_CONTACTS = "contacts"
+CM_VENTILATION_POSITION = "ventilation_position"
+CM_DEFAULT_VENTILATION_POSITION = 30
+
+
+def cover_manager_shields(hass: HomeAssistant, window: str) -> list[tuple[str, int]]:
+    """Rollläden, die CoverManager mit diesem Fenster als Kontakt steuert, mit Lüftungsposition.
+
+    Liest nur die Einträge von CoverManager; fehlt die Integration oder passt ein Eintrag nicht
+    (andere Version), gibt es für ihn keinen Schutz.
+    """
+    shields: list[tuple[str, int]] = []
+    for entry in hass.config_entries.async_entries(COVER_MANAGER):
+        cover = entry.data.get(CM_COVER)
+        contacts = entry.options.get(CM_CONTACTS)
+        if not isinstance(cover, str) or not isinstance(contacts, list) or window not in contacts:
+            continue
+        try:
+            limit = int(entry.options.get(CM_VENTILATION_POSITION, CM_DEFAULT_VENTILATION_POSITION))
+        except (TypeError, ValueError):
+            continue
+        shields.append((cover, limit))
+    return sorted(shields)
+
+
+def cover_position(hass: HomeAssistant, entity_id: str) -> int | None:
+    """Position eines Rollladens in % (0 = zu); None ohne Wert. Ohne Positionsangabe: zu = 0."""
+    if (state := hass.states.get(entity_id)) is None:
+        return None
+    if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return None
+    position = state.attributes.get("current_position")
+    if position is None:
+        return 0 if state.state == STATE_CLOSED else None
+    try:
+        return int(position)
+    except (TypeError, ValueError):
+        return None
 
 
 def is_raining(hass: HomeAssistant, entity_id: str | None) -> bool:

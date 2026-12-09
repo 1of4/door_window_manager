@@ -25,7 +25,9 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   lieber einmal zu oft erinnern.
 - **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist (oder wird es bei
   Regen geöffnet), kommt sofort eine Erinnerung, unabhängig von Timer und Bedingungen. Jeder
-  neue Regen erinnert wieder.
+  neue Regen erinnert wieder. Ist das Fenster nur gekippt und steht sein Rollladen höchstens auf
+  der Lüftungsposition, kommt stattdessen nur ein Hinweis (siehe *Regenschutz durch den
+  Rollladen*).
 - **CO₂** (Raum mit CO₂-Sensor, beides einzeln einschaltbar):
   - *CO₂ gesunken:* Fällt CO₂ bei offenem Fenster unter den unteren Wert (Voreinstellung
     600 ppm), kommt sofort eine Erinnerung, ohne auf den Timer zu warten, wenn die übrigen
@@ -171,15 +173,37 @@ Geräte werden bei jeder Nachricht neu bestimmt; ändern sich die Personen, muss
 laden. Welche Geräte gerade gelten, zeigt die Diagnose (`runtime.notify_targets`, je
 Wichtigkeit); das INFO-Log nennt sie bei jeder Erinnerung.
 
+## Regenschutz durch den Rollladen
+
+Ist ein Fenster nur **gekippt** und steht sein Rollladen höchstens auf der Lüftungsposition, regnet
+es kaum hinein. Statt der kritischen Regen-Erinnerung kommt dann ein leiser **Hinweis**:
+„Es regnet, Fenster Büro ist gekippt. Der Rollladen steht auf 30 %, es sollte nicht hineinregnen.“
+
+- Rollladen und Lüftungsposition kommen aus der Integration **CoverManager**: Jeder
+  CoverManager-Eintrag, der das Fenster unter seinen Kontakten hat, zählt (Rollladen aus dem
+  Eintrag, Lüftungsposition aus seinen Optionen, Voreinstellung 30 %). Im DoorWindowManager ist
+  nichts einzutragen. Ohne CoverManager-Eintrag für das Fenster bleibt alles wie bisher.
+- Gehört das Fenster zu mehreren Rollläden, müssen alle unten genug stehen. Erlaubt sind 2 %
+  über der Lüftungsposition (die Rollläden melden ihre Position nicht immer genau).
+- Ein Rollladen ohne Wert (`unavailable`, `unknown`) schützt nicht. Ohne Positionsangabe zählt
+  nur `closed`.
+- Ein **offenes** Fenster ist nie geschützt, auch nicht bei geschlossenem Rollladen.
+- Fährt der Rollladen hoch oder wird das Fenster ganz geöffnet, solange es regnet, kommt die
+  kritische Erinnerung. Der Hinweis kommt einmal je Regen.
+- Der Hinweis wartet nicht auf Timer und Bedingungen, aber er kommt nicht in der Ruhezeit (auch
+  nicht mit „Regen auch in der Ruhezeit“) und wird danach nicht nachgeholt.
+- Braucht „Bei Regen sofort erinnern“ (siehe *Funktionen*). Ändert sich ein CoverManager-Eintrag
+  (Rollladen, Kontakte, Lüftungsposition), lädt der Raum neu.
+
 ## Wichtigkeit
 
 Jede Erinnerung hat eine feste Wichtigkeit nach ihrer Art:
 
 | Wichtigkeit | Erinnerung | Raum ohne Besitzer | Raum mit Besitzer | Handy-App |
 |---|---|---|---|---|
-| Hinweis (`hint`) | CO₂ hoch (Lüften), CO₂ gesunken | Benachrichtigen | nur Besitzer | leise (iOS `passive`) |
+| Hinweis (`hint`) | CO₂ hoch (Lüften), CO₂ gesunken, Regen bei gekipptem Fenster und Rollladen auf Lüftungsposition | Benachrichtigen | nur Besitzer | leise (iOS `passive`) |
 | Warnung (`warning`) | Fenster zu lange offen oder gekippt, auch Wiederholungen | Benachrichtigen + Durchsagen | nur Besitzer | normal (iOS `active`) |
-| Kritisch (`critical`) | Regen | Benachrichtigen + Durchsagen | Besitzer + Benachrichtigen + Durchsagen | kritische Mitteilung |
+| Kritisch (`critical`) | Regen (ohne Schutz durch den Rollladen) | Benachrichtigen + Durchsagen | Besitzer + Benachrichtigen + Durchsagen | kritische Mitteilung |
 
 - Handy-App: An Notify-Entitäten der Home-Assistant-App geht die Nachricht über deren Dienst
   `notify.mobile_app_<Gerät>` mit `data.push.interruption-level`; nur so kommt die Dringlichkeit
@@ -240,11 +264,12 @@ Bei jeder Erinnerung und jedem Vorschlag zum Lüften feuert `door_window_manager
 | `window`, `window_name` | Entität und Anzeigename des Fensters |
 | `state` | `open` oder `tilted` |
 | `minutes` | Minuten seit dem Öffnen |
-| `reason` | `timer`, `rain`, `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
+| `reason` | `timer`, `rain`, `rain_covered` (Regen, Rollladen schützt), `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
 | `level` | Wichtigkeit: `hint`, `warning` oder `critical` (siehe *Wichtigkeit*) |
 | `reason_text` | Grund als Text in der Sprache von Home Assistant (siehe *Grund einer Erinnerung*) |
 | `count` | Erinnerungen per Timer seit dem Öffnen |
 | `co2` | Nur bei `co2_low` und `co2_high`: CO₂ in ppm |
+| `cover_position` | Nur bei `rain_covered`: Position des Rollladens in % |
 
 Beim Vorschlag zum Lüften (`co2_high`) betrifft die Nachricht kein einzelnes Fenster:
 `window`, `window_name`, `state`, `minutes` und `count` sind dann leer (`null`).
@@ -284,6 +309,7 @@ im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt ku
 | Keine Bedingungen eingeschaltet | länger als 30 min gekippt; keine Bedingungen |
 | Regen | es regnet, unabhängig von Timer und Bedingungen |
 | Regen in der Ruhezeit | es regnet, unabhängig von Timer, Bedingungen und Ruhezeit |
+| Regen, Rollladen schützt | es regnet, aber nur gekippt und Rollladen auf 30 % (Lüftungsposition 30 %) |
 | CO₂ gesunken | CO₂ unter 600 ppm (580 ppm); außen kälter als innen (…) |
 | Lüften | CO₂ über 1200 ppm (1250 ppm), alle Fenster zu |
 
@@ -323,7 +349,8 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
 ## So arbeitet die Integration
 
 - Sie fragt nichts ab, sondern reagiert auf Zustandsänderungen der Fenster, Temperaturen,
-  Heizung, des Regensensors und des CO₂-Sensors und auf ihre eigenen Termine.
+  Heizung, des Regensensors, des CO₂-Sensors und (bei Regen) der Rollläden aus CoverManager und
+  auf ihre eigenen Termine.
 - Hat ein Fenstersensor keinen Wert (`unavailable`, `unknown`), bleibt die letzte bekannte
   Stellung samt Timer. Ausfall und Rückkehr stehen je einmal im Log (INFO).
 - Wird ein Raum neu geladen (nach *Konfigurieren* oder wenn sich die Einstellungen ändern),
@@ -361,6 +388,7 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
 | Reparaturhinweis „Entitäten … fehlen“ | Eine eingetragene Entität gibt es nicht mehr (umbenannt oder gelöscht). Unter *Konfigurieren* ersetzen oder entfernen; der Hinweis verschwindet dann von selbst. |
 | Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus oder ist abgestürzt (siehe *Bekannte Einschränkungen*). |
 | Keine CO₂-Nachricht | Hat der Raum einen CO₂-Sensor (in einer Gruppe: der Raum selbst)? Diagnose: `effective_settings.co2_low`/`co2_high` leer = aus. „CO₂ gesunken“ kommt nur einmal je Öffnen und nur nach einem Unterschreiten; „Lüften“ nur bei geschlossenen Fenstern und erneut erst, wenn CO₂ wieder 100 ppm unter dem oberen Wert lag (`co2_suggested` in der Diagnose). |
+| Regen: kritische Erinnerung statt Hinweis, obwohl der Rollladen unten ist | Diagnose des Raums: `runtime.covers` = Rollläden je Fenster aus CoverManager (fehlt das Fenster, steht es in keinem CoverManager-Eintrag unter den Kontakten); `rain_shield` am Fenster leer = Rollladen zu hoch, ohne Wert oder Fenster nicht gekippt. |
 | Bedingung gilt immer als erfüllt | Der Sensor hat keinen Wert; der Grund der Erinnerung sagt dann „kein Wert, gilt als erfüllt“. |
 | Raum stimmt nicht mit der Gruppe überein | Timer und Bedingungen kommen von der Gruppe; die Geräteseite des Raums zeigt „Verbunden über *Gruppe*“. |
 

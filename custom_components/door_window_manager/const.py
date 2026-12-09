@@ -117,6 +117,9 @@ WINDOW_TILTED: Final = "tilted"
 EVENT_REMINDER: Final = f"{DOMAIN}_reminder"
 REASON_TIMER: Final = "timer"
 REASON_RAIN: Final = "rain"
+# Regen, aber das Fenster ist nur gekippt und sein Rollladen (laut CoverManager) höchstens auf
+# der Lüftungsposition: nur ein Hinweis
+REASON_RAIN_COVERED: Final = "rain_covered"
 REASON_CO2_LOW: Final = "co2_low"  # Fenster offen, CO₂ unter den unteren Wert gefallen
 REASON_CO2_HIGH: Final = "co2_high"  # Fenster zu, CO₂ über dem oberen Wert: lüften
 
@@ -130,6 +133,7 @@ LEVELS: Final = (LEVEL_HINT, LEVEL_WARNING, LEVEL_CRITICAL)
 REASON_LEVELS: Final = {
     REASON_TIMER: LEVEL_WARNING,
     REASON_RAIN: LEVEL_CRITICAL,
+    REASON_RAIN_COVERED: LEVEL_HINT,
     REASON_CO2_LOW: LEVEL_HINT,
     REASON_CO2_HIGH: LEVEL_HINT,
 }
@@ -152,6 +156,12 @@ PUSH_DATA: Final[dict[str, dict[str, Any]]] = {
 CO2_HYSTERESIS: Final = 100
 # Benachrichtigung in HA zum Lüften: f"{DOMAIN}_{Eintrags-ID}_{CO2_NOTIFICATION}"
 CO2_NOTIFICATION: Final = "co2"
+
+# Regenschutz durch Rollläden von CoverManager: Rollladen und Lüftungsposition je Fenster aus
+# dessen Einträgen. Abweichung, bis zu der der Rollladen noch als „auf Lüftungsposition“ gilt
+# (wie in CoverManager).
+COVER_MANAGER: Final = "cover_manager"
+COVER_TOLERANCE: Final = 2  # Prozentpunkte
 
 # Ein Raum hat sich geändert (Argument: Eintrags-ID); seine Gruppe aktualisiert ihre Entitäten
 SIGNAL_ROOM_UPDATED: Final = f"{DOMAIN}_room_updated"

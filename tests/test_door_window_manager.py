@@ -79,6 +79,7 @@ from custom_components.door_window_manager.const import (
     REASON_CO2_HIGH,
     REASON_CO2_LOW,
     REASON_RAIN,
+    REASON_RAIN_COVERED,
     REASON_TIMER,
     SETTINGS_TITLE,
     SETTINGS_UNIQUE_ID,
@@ -90,6 +91,8 @@ from custom_components.door_window_manager.room import (
 )
 from custom_components.door_window_manager.settings import (
     DATA_GROUP_ENABLED,
+    cover_manager_shields,
+    cover_position,
     heating_active,
     mobile_app_service,
     is_raining,
@@ -1300,6 +1303,7 @@ async def test_state_saved_on_change_and_at_stop(
         "reminders": 0,
         "reminded_at": None,
         "rain_reminded": False,
+        "rain_hinted": False,
         "reason": None,
         "co2_armed": False,
         "co2_reminded": False,
@@ -2098,6 +2102,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "title",
             "timer",
             "rain",
+            "rain_covered",
             "temperatures",
             "temperature_outdoor",
             "state_open",
@@ -2108,6 +2113,7 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "reason_quiet",
             "reason_rain",
             "reason_rain_quiet",
+            "reason_rain_covered",
             "reason_co2_low",
             "reason_co2_high",
             "co2_low",
@@ -2638,3 +2644,147 @@ async def test_mobile_app_urgency(
     await _set(hass, RAIN, "on")
     assert "Nachricht an notify.alex_handy nicht gesendet: nicht erreichbar" in caplog.text
     assert len(notify_calls) == 4
+
+
+# ----------------------------------------------------------------------
+# Regenschutz durch Rollläden von CoverManager
+# ----------------------------------------------------------------------
+
+COVER = "cover.bad"
+
+
+def _cover_manager(hass: HomeAssistant, cover: str, contacts, position=30) -> MockConfigEntry:
+    """Rollladen-Eintrag von CoverManager (nur was DoorWindowManager liest)."""
+    entry = MockConfigEntry(
+        domain="cover_manager",
+        data={"cover": cover},
+        options={"contacts": contacts, "ventilation_position": position, "ventilate": True},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_cover_manager_lookup(hass: HomeAssistant) -> None:
+    """Rollläden je Fenster aus CoverManager, unpassende Einträge zählen nicht."""
+    _cover_manager(hass, "cover.b", [WINDOW, DOOR], 40)
+    _cover_manager(hass, "cover.a", [WINDOW])
+    MockConfigEntry(domain="cover_manager", data={"entry_type": "group"}, options={}).add_to_hass(hass)
+    _cover_manager(hass, "cover.kaputt", "sensor.fenster_bad")  # Kontakte keine Liste
+    _cover_manager(hass, "cover.kaputt2", [WINDOW], "dreißig")
+    MockConfigEntry(  # ohne Lüftungsposition: Voreinstellung von CoverManager
+        domain="cover_manager", data={"cover": "cover.c"}, options={"contacts": [DOOR]}
+    ).add_to_hass(hass)
+    assert cover_manager_shields(hass, WINDOW) == [("cover.a", 30), ("cover.b", 40)]
+    assert cover_manager_shields(hass, DOOR) == [("cover.b", 40), ("cover.c", 30)]
+    assert cover_manager_shields(hass, "sensor.anderes") == []
+
+    assert cover_position(hass, "cover.weg") is None
+    hass.states.async_set("cover.x", "unavailable")
+    assert cover_position(hass, "cover.x") is None
+    hass.states.async_set("cover.x", "open", {"current_position": 31})
+    assert cover_position(hass, "cover.x") == 31
+    hass.states.async_set("cover.x", "open", {"current_position": "kaputt"})
+    assert cover_position(hass, "cover.x") is None
+    hass.states.async_set("cover.x", "closed")  # ohne Positionsangabe
+    assert cover_position(hass, "cover.x") == 0
+    hass.states.async_set("cover.x", "open")
+    assert cover_position(hass, "cover.x") is None
+
+
+async def test_rain_covered(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Gekippt + Rollladen auf Lüftungsposition: bei Regen nur ein Hinweis; fährt er hoch oder
+    wird das Fenster ganz geöffnet, die kritische Erinnerung."""
+    _states(hass, window="tilted")
+    hass.states.async_set(COVER, "open", {"current_position": 31})  # 30 + Abweichung
+    cover_manager = _cover_manager(hass, COVER, [WINDOW])
+    _settings(hass, **{CONF_ANNOUNCE_ENTITIES: [ECHO]})
+    room = _room(hass, **{CONF_COND_RAIN: True})
+    await _start(hass, room)
+    events = async_capture_events(hass, EVENT_REMINDER)
+
+    await _set(hass, RAIN, "on")
+    assert [e.data["reason"] for e in events] == [REASON_RAIN_COVERED]
+    assert events[0].data["level"] == LEVEL_HINT
+    assert events[0].data["cover_position"] == 31
+    assert events[0].data["reason_text"] == (
+        "it is raining, but only tilted and the shutter is at 31 % (ventilation position 30 %)"
+    )
+    assert notify_calls[-1].data["entity_id"] == [PHONE]  # Hinweis: keine Durchsage
+    assert notify_calls[-1].data["message"].startswith(
+        "It is raining, Fenster Bad is tilted. The shutter is at 31 %, rain should not get in."
+    )
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, room)
+    assert result["runtime"]["covers"] == {WINDOW: [(COVER, 30)]}
+    assert result["runtime"]["windows"][WINDOW]["rain_shield"] == (31, 30)
+    assert hass.states.get(REMINDER).state == "on"
+
+    # Rollladen bewegt sich, schützt aber weiter: nichts Neues
+    await _set(hass, COVER, "open", current_position=10)
+    assert len(events) == 1
+    # Fährt hoch: kritisch, an alle
+    await _set(hass, COVER, "open", current_position=80)
+    assert [e.data["reason"] for e in events] == [REASON_RAIN_COVERED, REASON_RAIN]
+    assert notify_calls[-1].data["entity_id"] == [PHONE, ECHO]
+    await _set(hass, COVER, "closed", current_position=0)
+    assert len(events) == 2
+
+    # Neuer Regen bei geschütztem Fenster: wieder nur ein Hinweis
+    await _set(hass, RAIN, "off")
+    await _set(hass, RAIN, "on")
+    assert events[-1].data["reason"] == REASON_RAIN_COVERED
+    # Ganz geöffnet: kein Schutz mehr
+    await _set(hass, WINDOW, "open")
+    assert events[-1].data["reason"] == REASON_RAIN
+    assert len(events) == 4
+
+    # Rollladen ohne Wert: kein Schutz
+    await _set(hass, WINDOW, "closed")
+    await _set(hass, WINDOW, "tilted")
+    assert events[-1].data["reason"] == REASON_RAIN_COVERED
+    await _set(hass, WINDOW, "closed")
+    hass.states.async_set(COVER, "unavailable")
+    await _set(hass, WINDOW, "tilted")
+    assert events[-1].data["reason"] == REASON_RAIN
+    assert len(events) == 6
+
+    # CoverManager geändert: nur eine andere Lüftungsposition lädt den Raum neu
+    manager = room.runtime_data
+    hass.config_entries.async_update_entry(
+        cover_manager, options={**cover_manager.options, "ventilate": False}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert room.runtime_data is manager
+    hass.config_entries.async_update_entry(
+        cover_manager, options={**cover_manager.options, "ventilation_position": 40}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert room.runtime_data is not manager
+    assert room.runtime_data.shields == {WINDOW: [(COVER, 40)]}
+    assert room.runtime_data.windows[WINDOW].rain_reminded  # Stand bleibt beim Neuladen
+
+
+async def test_rain_covered_quiet_time(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Der Hinweis wartet die Ruhezeit ab, auch mit „Regen auch in der Ruhezeit“."""
+    _states(hass, window="tilted")
+    hass.states.async_set(COVER, "closed", {"current_position": 0})
+    _cover_manager(hass, COVER, [WINDOW])
+    _settings(hass)
+    room = _room(
+        hass,
+        **{
+            CONF_COND_RAIN: True,
+            CONF_QUIET_RAIN: True,
+            CONF_TILTED_MINUTES: 120,  # kein Timer dazwischen
+            **_quiet("00:00:00", "01:00:00"),
+        },
+    )
+    await _start(hass, room)
+    events = async_capture_events(hass, EVENT_REMINDER)
+    await _set(hass, RAIN, "on")  # START ist 00:00 Ortszeit
+    assert events == []
+    await _advance(hass, freezer, 61)
+    assert [e.data["reason"] for e in events] == [REASON_RAIN_COVERED]

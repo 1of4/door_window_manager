@@ -75,6 +75,8 @@ from .const import (
     CONF_ROOM_TEMPERATURE,
     CONF_TILTED_MINUTES,
     CONF_WINDOWS,
+    COVER_MANAGER,
+    COVER_TOLERANCE,
     DEFAULT_ROOM,
     DOMAIN,
     EVENT_REMINDER,
@@ -87,6 +89,7 @@ from .const import (
     REASON_CO2_LOW,
     REASON_LEVELS,
     REASON_RAIN,
+    REASON_RAIN_COVERED,
     REASON_TIMER,
     RESTART_MAX_DOWNTIME,
     SIGNAL_ROOM_UPDATED,
@@ -98,6 +101,8 @@ from .const import (
 from .settings import (
     ROOM_ISSUE,
     async_update_missing_issue,
+    cover_manager_shields,
+    cover_position,
     find_group,
     group_enabled,
     group_options,
@@ -174,6 +179,7 @@ class WindowWatch:
     reminders: int = 0  # Erinnerungen per Timer seit dem Öffnen
     reminded_at: datetime | None = None  # letzte Erinnerung per Timer
     rain_reminded: bool = False  # Regen-Erinnerung für den laufenden Regen gesendet
+    rain_hinted: bool = False  # Hinweis „Regen, aber Rollladen schützt“ gesendet
     reason: str | None = None  # Grund der letzten Erinnerung (Text in der Sprache von HA)
     lost: bool = False  # Sensor ohne Wert (einmal protokolliert)
     quiet_held: bool = False  # fällige Erinnerung wegen der Ruhezeit zurückgehalten
@@ -187,7 +193,9 @@ class WindowWatch:
     @property
     def reminded(self) -> bool:
         """Offen und schon erinnert."""
-        return self.is_open and (self.reminders > 0 or self.rain_reminded or self.co2_reminded)
+        return self.is_open and (
+            self.reminders > 0 or self.rain_reminded or self.rain_hinted or self.co2_reminded
+        )
 
 
 @dataclass
@@ -225,6 +233,7 @@ def _parse_snapshot(data: dict[str, Any] | None) -> RoomSnapshot | None:
                 reminders=int(window["reminders"]),
                 reminded_at=_time(window["reminded_at"]),
                 rain_reminded=bool(window["rain_reminded"]),
+                rain_hinted=bool(window.get("rain_hinted", False)),  # erst seit 0.13.0
                 reason=window["reason"],
                 # Erst seit 0.8.0 gespeichert
                 co2_armed=bool(window.get("co2_armed", False)),
@@ -295,6 +304,9 @@ class RoomManager:
             self.settings.get(CONF_OUTDOOR_TEMPERATURE) or None
         )
         self.rain_sensor: str | None = self.settings.get(CONF_RAIN_SENSOR) or None
+        # Regenschutz: Rollläden je Fenster aus CoverManager (mit Lüftungsposition); ändern sich
+        # dessen Einträge, lädt der Raum neu.
+        self.shields = self._shields()
 
         self.enabled = True
         # Erst nach async_start prüfen: Vorher stellt schon der Schalter „Überwachung“ seinen
@@ -368,6 +380,10 @@ class RoomManager:
             )
             if entity_id
         ]
+        if self.cond_rain:
+            watched.extend(
+                sorted({cover for shields in self.shields.values() for cover, _ in shields})
+            )
         if watched:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, watched, self._async_sensor_changed)
@@ -391,12 +407,25 @@ class RoomManager:
         group = find_group(self.hass, self.entry.entry_id)
         return (group.entry_id if group else None), group_options(group)
 
+    def _shields(self) -> dict[str, list[tuple[str, int]]]:
+        """Rollläden von CoverManager je Fenster (nur Fenster mit Rollladen)."""
+        return {
+            window: shields
+            for window in self.windows
+            if (shields := cover_manager_shields(self.hass, window))
+        }
+
     @callback
     def _async_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
-        """Einstellungen oder eine Gruppe angelegt, geändert oder gelöscht.
+        """Einstellungen, eine Gruppe oder ein Eintrag von CoverManager geändert.
 
         Betrifft es diesen Raum, lädt er mit dem neuen Stand neu.
         """
+        if entry.domain == COVER_MANAGER:
+            if self._shields() != self.shields:
+                LOGGER.debug("%s: CoverManager %s geändert, lade neu", self.name, entry.title)
+                self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+            return
         if entry.domain != DOMAIN or not (is_settings(entry) or is_group(entry)):
             return
         if settings_options(self.hass) != self.settings or self._group_state() != (
@@ -448,6 +477,7 @@ class RoomManager:
                 "reminders": w.reminders,
                 "reminded_at": _iso(w.reminded_at),
                 "rain_reminded": w.rain_reminded,
+                "rain_hinted": w.rain_hinted,
                 "reason": w.reason,
                 "co2_armed": w.co2_armed,
                 "co2_reminded": w.co2_reminded,
@@ -480,6 +510,7 @@ class RoomManager:
         watch.reminders = old.reminders
         watch.reminded_at = old.reminded_at
         watch.rain_reminded = old.rain_reminded
+        watch.rain_hinted = old.rain_hinted
         watch.reason = old.reason
         watch.co2_armed = old.co2_armed
         watch.co2_reminded = old.co2_reminded
@@ -703,6 +734,7 @@ class RoomManager:
         watch.reminders = 0
         watch.reminded_at = None
         watch.rain_reminded = False
+        watch.rain_hinted = False
         watch.reason = None
         watch.quiet_held = False
         watch.co2_armed = False
@@ -724,6 +756,7 @@ class RoomManager:
         watch.reminders = 0
         watch.reminded_at = None
         watch.rain_reminded = False
+        watch.rain_hinted = False
         watch.reason = None
         watch.quiet_held = False
         watch.co2_armed = False
@@ -765,10 +798,20 @@ class RoomManager:
                 continue
             if not raining:
                 watch.rain_reminded = False  # nächster Regen erinnert wieder
-            elif remind_rain and not watch.rain_reminded:
-                watch.rain_reminded = True
-                why = self._text("reason_rain" if remind else "reason_rain_quiet")
-                self._remind(watch, REASON_RAIN, now, why)
+                watch.rain_hinted = False
+            elif not watch.rain_reminded:
+                # Schützt der Rollladen, nur ein Hinweis (nicht in der Ruhezeit); endet der
+                # Schutz, solange es regnet, kommt die kritische Erinnerung
+                shield = self._rain_shield(watch)
+                if shield is None and remind_rain:
+                    watch.rain_reminded = True
+                    why = self._text("reason_rain" if remind else "reason_rain_quiet")
+                    self._remind(watch, REASON_RAIN, now, why)
+                elif shield is not None and remind and not watch.rain_hinted:
+                    watch.rain_hinted = True
+                    position, limit = shield
+                    why = self._text("reason_rain_covered", position=position, limit=limit)
+                    self._remind(watch, REASON_RAIN_COVERED, now, why, cover=position)
             if self.co2_low is not None and co2 is not None and not watch.co2_reminded:
                 # Einmal je Öffnen, wenn CO₂ unter den unteren Wert fällt (war er beim Öffnen
                 # schon darunter, erst nach einem erneuten Anstieg)
@@ -815,6 +858,25 @@ class RoomManager:
             )
         self._async_save_changes()
         self._notify(self._reminder_context or cause)
+
+    def _rain_shield(self, watch: WindowWatch) -> tuple[int, int] | None:
+        """Schützt der Rollladen das Fenster vor Regen? (Position, Lüftungsposition) oder None.
+
+        Nur bei gekipptem Fenster und wenn alle Rollläden, die CoverManager für es steuert,
+        höchstens auf ihrer Lüftungsposition stehen (Abweichung COVER_TOLERANCE). Ohne
+        Positionswert kein Schutz. Bei mehreren Rollläden zählt der höchste.
+        """
+        shields = self.shields.get(watch.entity_id)
+        if watch.level is not WindowLevel.TILTED or not shields:
+            return None
+        highest: tuple[int, int] | None = None
+        for cover, limit in shields:
+            position = cover_position(self.hass, cover)
+            if position is None or position > limit + COVER_TOLERANCE:
+                return None
+            if highest is None or position > highest[0]:
+                highest = (position, limit)
+        return highest
 
     def _check_co2_high(self, co2: float | None, remind: bool, any_open: bool) -> None:
         """Lüften vorschlagen: CO₂ über dem oberen Wert und alle Fenster zu, einmal je Anstieg.
@@ -908,6 +970,7 @@ class RoomManager:
             "next_reminder": _iso(self.next_reminder),
             "co2": read_number(hass, self.co2_sensor),
             "co2_suggested": self.co2_suggested,
+            "covers": self.shields,
             "windows": {
                 w.entity_id: {
                     "level": w.level.name.lower(),
@@ -916,6 +979,8 @@ class RoomManager:
                     "reminders": w.reminders,
                     "reminded_at": _iso(w.reminded_at),
                     "rain_reminded": w.rain_reminded,
+                    "rain_hinted": w.rain_hinted,
+                    "rain_shield": self._rain_shield(w),
                     "quiet_held": w.quiet_held,
                     "co2_armed": w.co2_armed,
                     "co2_reminded": w.co2_reminded,
@@ -974,8 +1039,10 @@ class RoomManager:
         now: datetime,
         why: str,
         co2: float | None = None,
+        cover: int | None = None,
     ) -> None:
-        """Erinnerung an ein offenes Fenster; why: Grund als Text, co2: Wert bei REASON_CO2_LOW."""
+        """Erinnerung an ein offenes Fenster; why: Grund als Text, co2: Wert bei REASON_CO2_LOW,
+        cover: Position des Rollladens bei REASON_RAIN_COVERED."""
         watch.reason = why
         state = self.hass.states.get(watch.entity_id)
         window_name = state.name if state is not None else watch.entity_id
@@ -993,6 +1060,9 @@ class RoomManager:
         }
         if reason == REASON_RAIN:
             message = self._text("rain", window=window_name, state=level_text)
+        elif cover is not None:
+            message = self._text("rain_covered", window=window_name, position=cover)
+            event["cover_position"] = cover
         elif co2 is not None:
             message = self._text(
                 "co2_low", window=window_name, state=level_text, co2=self._ppm(co2)
