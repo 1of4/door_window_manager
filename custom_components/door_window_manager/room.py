@@ -9,8 +9,6 @@ from datetime import datetime, time, timedelta
 from enum import IntEnum
 from typing import Any
 
-import voluptuous as vol
-
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -46,6 +44,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .compat import vol
 from .const import (
     CO2_HYSTERESIS,
     CO2_NOTIFICATION,

@@ -2,3 +2,14 @@
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+# Quality Scale Platin (strict-typing): wie HAs mypy-Einstellungen für streng typisierte
+# Integrationen
+[tool.mypy]
+files = ["custom_components/door_window_manager"]
+strict = true
+warn_unreachable = true
+local_partial_types = true
+strict_equality = true
+enable_error_code = ["deprecated", "ignore-without-code", "redundant-self", "truthy-iterable"]
+disable_error_code = ["annotation-unchecked"]

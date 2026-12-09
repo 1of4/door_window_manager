@@ -410,6 +410,10 @@ cp -r "$SRC/custom_components" "$SRC/tests" "$SRC/pyproject.toml" ~/doorwindowma
 cd ~/doorwindowmanager-test
 ~/venvs/covermanager/bin/pytest -q
 ~/venvs/covermanager-latest/bin/pytest -q
+~/venvs/covermanager-latest/bin/mypy
 ```
 
-Beide Läufe müssen grün sein.
+Beide Läufe müssen grün sein, mypy ohne Fehler. mypy läuft im Strict-Modus mit HAs Einstellungen
+für streng typisierte Integrationen (`[tool.mypy]` in `pyproject.toml`, Quality Scale Platin
+*strict-typing*), gegen die neuere Version. Ab HA 2026.x prüft HA Formulare mit probatio statt
+voluptuous; `compat.py` importiert probatio, wenn es da ist, sonst voluptuous.

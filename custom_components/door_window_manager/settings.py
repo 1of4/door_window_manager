@@ -144,7 +144,7 @@ def heating_active(hass: HomeAssistant, entity_id: str | None) -> bool | None:
     if state.domain == "climate":
         action = state.attributes.get("hvac_action")
         if action is not None:
-            return action == "heating"
+            return bool(action == "heating")
         return state.state in HEATING_HVAC_MODES
     return state.state == STATE_ON
 
