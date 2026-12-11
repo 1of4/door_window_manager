@@ -1,5 +1,6 @@
 """Tests für DoorWindowManager: Config-Flow, Timer, Bedingungen und Erinnerungen."""
 
+from copy import deepcopy
 from datetime import datetime, time, timedelta
 import json
 import logging
@@ -19,13 +20,14 @@ from homeassistant.const import (
 )
 from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
     issue_registry as ir,
 )
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_capture_events,
@@ -50,6 +52,7 @@ from custom_components.door_window_manager.const import (
     CONF_COND_RAIN,
     CONF_ENTRY_TYPE,
     CONF_HEATING,
+    CONF_LEVELS,
     CONF_MEMBERS,
     CONF_NOTIFY_ENTITIES,
     CONF_OPEN_MINUTES,
@@ -64,6 +67,7 @@ from custom_components.door_window_manager.const import (
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
     CONF_TILTED_MINUTES,
+    CONF_WINDOW_NAMES,
     CONF_WINDOWS,
     DEFAULT_ROOM,
     DEFAULT_SETTINGS,
@@ -76,8 +80,10 @@ from custom_components.door_window_manager.const import (
     LEVEL_CRITICAL,
     LEVEL_HINT,
     LEVEL_WARNING,
+    LEVELS,
     REASON_CO2_HIGH,
     REASON_CO2_LOW,
+    REASON_LEVELS,
     REASON_RAIN,
     REASON_RAIN_COVERED,
     REASON_TIMER,
@@ -98,6 +104,7 @@ from custom_components.door_window_manager.settings import (
     is_raining,
     read_number,
     read_temperature,
+    reason_levels,
     room_owners,
 )
 
@@ -949,6 +956,42 @@ async def test_only_outdoor_temperature_known(
     assert notify_calls[0].data["message"] == "Fenster Bad has been open for 10 min. Outside 5.0 °C."
 
 
+async def test_temperature_units(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Temperaturen in anderen Einheiten werden umgerechnet, Texte stehen in der Einheit von HA.
+
+    Grenzwert und Abstand sind in °C eingetragen.
+    """
+    _states(hass)
+    hass.states.async_set(OUTDOOR, "41", {"unit_of_measurement": "°F"})  # 5 °C
+    hass.states.async_set(INDOOR, "21", {"unit_of_measurement": "°C"})
+    _settings(hass)
+    await _start(hass, _room(hass, **{CONF_COND_COLDER: True, CONF_COND_BELOW: True}))
+    events = async_capture_events(hass, EVENT_REMINDER)
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert notify_calls[0].data["message"] == (
+        "Fenster Bad has been open for 10 min. Outside 5.0 °C, inside 21.0 °C."
+    )
+    assert events[0].data["reason_text"] == (
+        "open for more than 10 min; colder outside than inside (5.0 °C ≤ 21.0 °C − 1.0 °C), "
+        "outside below 12.0 °C (5.0 °C)"
+    )
+
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await _set(hass, WINDOW, "closed")
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert notify_calls[1].data["message"] == (
+        "Fenster Bad has been open for 10 min. Outside 41.0 °F, inside 69.8 °F."
+    )
+    assert events[1].data["reason_text"] == (
+        "open for more than 10 min; colder outside than inside (41.0 °F ≤ 69.8 °F − 1.8 °F), "
+        "outside below 53.6 °F (41.0 °F)"
+    )
+
+
 async def test_notify_failure_is_logged(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1010,7 +1053,7 @@ async def test_settings_changes_reload_rooms(hass: HomeAssistant) -> None:
         result["flow_id"], {"next_step_id": "settings"}
     )
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_OUTDOOR_TEMPERATURE: OUTDOOR}
+        result["flow_id"], {CONF_OUTDOOR_TEMPERATURE: OUTDOOR, CONF_LEVELS: {}}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     settings = result["result"]
@@ -1248,6 +1291,50 @@ async def test_restart_after_long_downtime(
     await _start(hass, room)
     assert hass.states.get(REMINDER).state == "off"
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=80)
+
+
+async def test_restart_after_crash(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    notify_calls,
+    hass_storage: dict,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Absturz (kein Speichern beim Herunterfahren): Solange ein Fenster offen ist, wird der Stand
+    alle 5 min gespeichert. Die 15 min zählen so ab dem letzten Speichern, nicht ab dem Öffnen.
+
+    Sind alle Fenster zu, wird nicht neu gespeichert.
+    """
+    caplog.set_level(logging.INFO)
+    _states(hass)
+    _settings(hass)
+    room = _room(hass)
+    await _start(hass, room)
+    await _advance(hass, freezer, 10)
+    saved_closed = _stored(hass_storage, room)["saved_at"]
+    await _advance(hass, freezer, 10)
+    assert _stored(hass_storage, room)["saved_at"] == saved_closed
+
+    await _set(hass, WINDOW, "tilted")  # 20 min, Erinnerung bei 50 min
+    for _ in range(4):
+        await _advance(hass, freezer, 5)
+    key = f"{DOMAIN}.{room.entry_id}"
+    crashed = deepcopy(hass_storage[key])
+    assert dt_util.parse_datetime(crashed["data"]["saved_at"]) == START + timedelta(minutes=40)
+
+    # Absturz bei 40 min: in der Datei bleibt der Stand von 40 min, Neustart bei 45 min
+    assert await hass.config_entries.async_unload(room.entry_id)
+    hass_storage[key] = crashed
+    hass.data[DATA_SNAPSHOTS].clear()
+    await _advance(hass, freezer, 5)
+    hass.states.async_set(WINDOW, "tilted", {"friendly_name": "Fenster Bad"}, force_update=True)
+    await _start(hass, room)
+    assert "nach Neustart übernommen" in caplog.text
+    assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=50)
+
+    await _advance(hass, freezer, 5)
+    assert len(notify_calls) == 1
+    assert "has been tilted for 30 min" in notify_calls[0].data["message"]
 
 
 async def test_restart_window_reports_later(
@@ -1600,6 +1687,20 @@ async def test_read_temperature(hass: HomeAssistant) -> None:
     assert read_temperature(hass, "sensor.kaputt") is None
     assert read_temperature(hass, "sensor.fehlt") is None
     assert read_temperature(hass, None) is None
+    # Andere Einheiten werden nach °C umgerechnet; ohne Temperatureinheit gilt die von HA
+    hass.states.async_set("sensor.f", "68", {"unit_of_measurement": "°F"})
+    hass.states.async_set("sensor.k", "293.15", {"unit_of_measurement": "K"})
+    hass.states.async_set("sensor.prozent", "19.5", {"unit_of_measurement": "%"})
+    hass.states.async_set("weather.us", "sunny", {"temperature": 41, "temperature_unit": "°F"})
+    assert read_temperature(hass, "sensor.f") == pytest.approx(20.0)
+    assert read_temperature(hass, "sensor.k") == pytest.approx(20.0)
+    assert read_temperature(hass, "sensor.prozent") == 19.5
+    assert read_temperature(hass, "weather.us") == pytest.approx(5.0)
+    # HA in °F: Sensoren ohne Einheit und Thermostate melden in °F
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    assert read_temperature(hass, "sensor.t") == pytest.approx((19.5 - 32) / 1.8)
+    assert read_temperature(hass, "climate.t") == pytest.approx((20.5 - 32) / 1.8)
+    assert read_temperature(hass, "sensor.f") == pytest.approx(20.0)
     assert read_number(hass, "sensor.t") == 19.5
     assert read_number(hass, "sensor.kaputt") is None
     assert read_number(hass, "sensor.fehlt") is None
@@ -1668,7 +1769,12 @@ async def test_flow_settings(hass: HomeAssistant) -> None:
     assert result["step_id"] == "settings"
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_OUTDOOR_TEMPERATURE: OUTDOOR, CONF_NOTIFY_ENTITIES: [PHONE], CONF_PERSISTENT: False},
+        {
+            CONF_OUTDOOR_TEMPERATURE: OUTDOOR,
+            CONF_NOTIFY_ENTITIES: [PHONE],
+            CONF_PERSISTENT: False,
+            CONF_LEVELS: {REASON_CO2_HIGH: LEVEL_WARNING},
+        },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == SETTINGS_TITLE
@@ -1677,6 +1783,7 @@ async def test_flow_settings(hass: HomeAssistant) -> None:
         CONF_OUTDOOR_TEMPERATURE: OUTDOOR,
         CONF_NOTIFY_ENTITIES: [PHONE],
         CONF_PERSISTENT: False,
+        CONF_LEVELS: {**REASON_LEVELS, REASON_CO2_HIGH: LEVEL_WARNING},
     }
     await hass.async_block_till_done()
 
@@ -1698,6 +1805,13 @@ async def test_flow_room(hass: HomeAssistant) -> None:
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_NAME: " Bad ", CONF_WINDOWS: [WINDOW]}
+    )
+    assert result["step_id"] == "names"
+    suggested = {str(k): k.description for k in result["data_schema"].schema}
+    assert suggested == {WINDOW: {"suggested_value": "Fenster Bad"}}
+    # Anzeigename unverändert: kein eigener Name, die Nachricht folgt der Entität
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {WINDOW: "Fenster Bad"}
     )
     assert result["step_id"] == "timer"
 
@@ -1730,6 +1844,7 @@ async def test_flow_room(hass: HomeAssistant) -> None:
     assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_ROOM, CONF_NAME: "Bad"}
     options = result["options"]
     assert options[CONF_WINDOWS] == [WINDOW]
+    assert CONF_WINDOW_NAMES not in options
     assert CONF_ROOM_TEMPERATURE not in options
     assert (options[CONF_OPEN_MINUTES], options[CONF_TILTED_MINUTES], options[CONF_REPEAT_MINUTES]) == (5, 20, 0)
     assert isinstance(options[CONF_OPEN_MINUTES], int)
@@ -1755,7 +1870,8 @@ async def test_flow_conditions_need_settings(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_NAME: "Bad", CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR}
     )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})  # Namen
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})  # Timer
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_BELOW: True, CONF_COND_RAIN: True}
     )
@@ -1783,6 +1899,8 @@ async def test_options_flow_room(hass: HomeAssistant) -> None:
         result["flow_id"],
         {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_OWNER: ["person.alex"]},
     )
+    assert result["step_id"] == "names"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["step_id"] == "timer"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["step_id"] == "conditions"
@@ -1816,12 +1934,21 @@ async def test_options_flow_settings(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_init(settings.entry_id)
     assert result["step_id"] == "settings"
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_RAIN_SENSOR: RAIN, CONF_PERSISTENT: True}
+        result["flow_id"],
+        {CONF_RAIN_SENSOR: RAIN, CONF_PERSISTENT: True, CONF_LEVELS: {REASON_TIMER: LEVEL_HINT}},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert settings.options == {CONF_RAIN_SENSOR: RAIN, CONF_PERSISTENT: True}
+    levels = {**REASON_LEVELS, REASON_TIMER: LEVEL_HINT}
+    assert settings.options == {CONF_RAIN_SENSOR: RAIN, CONF_PERSISTENT: True, CONF_LEVELS: levels}
     assert room.runtime_data.outdoor_temperature is None
+    assert room.runtime_data.levels == levels
+
+    # Das Formular schlägt die gespeicherte Wichtigkeit vor
+    result = await hass.config_entries.options.async_init(settings.entry_id)
+    (levels_section,) = [v for v in result["data_schema"].schema.values() if isinstance(v, section)]
+    defaults = {str(k): k.default() for k in levels_section.schema.schema}
+    assert defaults == levels
 
 
 async def test_flow_group(hass: HomeAssistant) -> None:
@@ -1946,12 +2073,68 @@ async def test_options_flow_member(hass: HomeAssistant) -> None:
         result["flow_id"],
         {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_HEATING: HEATING},
     )
+    assert result["step_id"] == "names"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {DOOR: "Tür zum Balkon"}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert bad.options[CONF_WINDOWS] == [WINDOW, DOOR]
     assert bad.options[CONF_HEATING] == HEATING
+    assert bad.options[CONF_WINDOW_NAMES] == {DOOR: "Tür zum Balkon"}
     assert bad.options[CONF_TILTED_MINUTES] == DEFAULT_ROOM[CONF_TILTED_MINUTES]
     assert bad.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=5)
+
+
+async def test_window_names(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Eigener Name je Fenster in Nachricht, Ereignis und Diagnose.
+
+    Vorgeschlagen ist der Anzeigename der Entität; unverändert oder leer folgt die Nachricht ihm.
+    """
+    _states(hass)
+    hass.states.async_set(WINDOW, "closed", {"friendly_name": "Fenster Bad gekippt"})
+    _settings(hass)
+    room = _room(hass, **{CONF_WINDOWS: [WINDOW, DOOR]})
+    await _start(hass, room)
+
+    async def names(windows: list[str], user_input: dict) -> dict:
+        """Options-Flow bis zur Seite „Namen“; gibt die Vorschläge zurück."""
+        result = await hass.config_entries.options.async_init(room.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_WINDOWS: windows, CONF_ROOM_TEMPERATURE: INDOOR}
+        )
+        assert result["step_id"] == "names"
+        suggested = {str(k): k.description["suggested_value"] for k in result["data_schema"].schema}
+        result = await hass.config_entries.options.async_configure(result["flow_id"], user_input)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        return suggested
+
+    suggested = await names([WINDOW, DOOR], {WINDOW: " Fenster Bad ", DOOR: "Balkontür"})
+    assert suggested == {WINDOW: "Fenster Bad gekippt", DOOR: "Balkontür"}
+    assert room.options[CONF_WINDOW_NAMES] == {WINDOW: "Fenster Bad"}
+
+    events = async_capture_events(hass, EVENT_REMINDER)
+    await _set(hass, WINDOW, "tilted")
+    await _set(hass, DOOR, "on")
+    await _advance(hass, freezer, 10)
+    await _advance(hass, freezer, 20)
+    messages = [c.data["message"] for c in notify_calls]
+    assert messages[0].startswith("Balkontür has been open for 10 min.")
+    assert any(m.startswith("Fenster Bad has been tilted for 30 min.") for m in messages)
+    assert {e.data["window_name"] for e in events} == {"Fenster Bad", "Balkontür"}
+    windows = room.runtime_data.diagnostics()["windows"]
+    assert (windows[WINDOW]["name"], windows[DOOR]["name"]) == ("Fenster Bad", "Balkontür")
+
+    # Tür entfernt, Feld geleert: kein eigener Name mehr
+    suggested = await names([WINDOW], {})
+    assert suggested == {WINDOW: "Fenster Bad"}
+    assert CONF_WINDOW_NAMES not in room.options
+    assert room.runtime_data.window_name(WINDOW) == "Fenster Bad gekippt"
 
 
 async def test_flow_co2(hass: HomeAssistant) -> None:
@@ -1965,6 +2148,7 @@ async def test_flow_co2(hass: HomeAssistant) -> None:
     async def conditions(entry: MockConfigEntry, room: dict) -> dict:
         result = await hass.config_entries.options.async_init(entry.entry_id)
         result = await hass.config_entries.options.async_configure(result["flow_id"], room)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
         return await hass.config_entries.options.async_configure(result["flow_id"], {})
 
     result = await conditions(bad, {CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR})
@@ -2029,6 +2213,7 @@ async def test_flow_co2(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_WINDOWS: [DOOR]}
     )
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -2066,10 +2251,24 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
         strings = json.loads(file.read_text(encoding="utf-8"))
         for (flow, step), schema in steps.items():
             texts = strings[flow]["step"][step]
-            keys = {str(key) for key in schema.schema}
-            assert keys == set(texts["data"]), f"{file.name}: {flow}.{step}.data"
-            assert keys == set(texts["data_description"]), f"{file.name}: {flow}.{step}.data_description"
-            assert all(texts["data_description"].values()), f"{file.name}: {flow}.{step}"
+            where = f"{file.name}: {flow}.{step}"
+            keys = {str(k) for k, v in schema.schema.items() if not isinstance(v, section)}
+            assert keys == set(texts["data"]), f"{where}.data"
+            assert keys == set(texts["data_description"]), f"{where}.data_description"
+            assert all(texts["data_description"].values()), where
+            sections = {str(k): v for k, v in schema.schema.items() if isinstance(v, section)}
+            assert set(sections) == set(texts.get("sections", {})), f"{where}.sections"
+            for key, part in sections.items():
+                part_texts = texts["sections"][key]
+                assert part_texts["name"] and part_texts["description"], f"{where}.{key}"
+                inner = {str(k) for k in part.schema.schema}
+                assert inner == set(part_texts["data"]), f"{where}.{key}.data"
+                assert inner == set(part_texts["data_description"]), f"{where}.{key}"
+                assert all(part_texts["data_description"].values()), f"{where}.{key}"
+        assert set(strings["selector"]["level"]["options"]) == set(LEVELS), file.name
+        for flow in ("config", "options"):
+            names = strings[flow]["step"]["names"]
+            assert names["title"] and names["description"], f"{file.name}: {flow}.names"
         assert set(strings["config"]["step"]["user"]["menu_options"]) == {"room", "group", "settings"}
         assert "{group}" in strings["options"]["step"]["member"]["description"], file.name
         assert set(strings["config"]["error"]) == errors | member_errors | {
@@ -2354,6 +2553,7 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     runtime = result["runtime"]
     assert runtime["group"] == group.entry_id
     assert runtime["owners"] == []
+    assert runtime["levels"] == REASON_LEVELS
     assert runtime["notify_targets"] == {
         LEVEL_HINT: [PHONE],
         LEVEL_WARNING: [PHONE],
@@ -2573,6 +2773,40 @@ async def test_level_recipients(
     await _set(hass, RAIN, "on")
     assert events[-1].data["level"] == LEVEL_CRITICAL
     assert _targets(notify_calls, "Bad") == [["notify.alex_handy", PHONE, ECHO]]
+
+
+async def test_custom_levels(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
+) -> None:
+    """Wichtigkeit je Art aus den Einstellungen: bestimmt Empfänger und Ereignis.
+
+    Fehlt eine Art oder ist der Wert unbekannt, gilt die Voreinstellung.
+    """
+    _states(hass)
+    levels = {REASON_TIMER: LEVEL_HINT, REASON_RAIN: LEVEL_WARNING, REASON_CO2_LOW: "laut"}
+    _settings(hass, **{CONF_ANNOUNCE_ENTITIES: [ECHO], CONF_LEVELS: levels})
+    room = _room(hass, **{CONF_COND_RAIN: True})
+    await _start(hass, room)
+    assert room.runtime_data.levels == {
+        **REASON_LEVELS,
+        REASON_TIMER: LEVEL_HINT,
+        REASON_RAIN: LEVEL_WARNING,
+    }
+    events = async_capture_events(hass, EVENT_REMINDER)
+
+    # Timer als Hinweis: nicht an die Durchsagen
+    await _set(hass, WINDOW, "open")
+    await _advance(hass, freezer, 10)
+    assert events[-1].data["level"] == LEVEL_HINT
+    assert _targets(notify_calls, "Bad") == [[PHONE]]
+
+    # Regen als Warnung: auch an die Durchsagen
+    await _set(hass, RAIN, "on")
+    assert (events[-1].data["reason"], events[-1].data["level"]) == (REASON_RAIN, LEVEL_WARNING)
+    assert _targets(notify_calls, "Bad")[-1] == [PHONE, ECHO]
+
+    assert reason_levels({}) == REASON_LEVELS
+    assert reason_levels({CONF_LEVELS: "kaputt"}) == REASON_LEVELS
 
 
 async def test_mobile_app_urgency(

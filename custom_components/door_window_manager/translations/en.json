@@ -23,9 +23,29 @@
         "data_description": {
           "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
           "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
-          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. They get every reminder; for a room with owners only critical ones (rain), the others go only to the owners' devices there. The mobile app shows hints (CO₂) quietly and critical ones as critical alerts.",
-          "announce_entities": "Notify entities for announcements, e.g. Alexa. They get warnings (window open too long) and critical reminders (rain), no hints (CO₂); for a room with owners only critical ones.",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. They get every reminder; for a room with owners only critical ones, the others go only to the owners' devices there. The mobile app shows hints quietly and critical ones as critical alerts (importance per kind see below).",
+          "announce_entities": "Notify entities for announcements, e.g. Alexa. They get warnings and critical reminders, no hints; for a room with owners only critical ones (importance per kind see below).",
           "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
+        },
+        "sections": {
+          "levels": {
+            "name": "Importance",
+            "description": "Importance per kind of reminder. It decides recipients and urgency: hints do not go to the announcements and arrive quietly in the mobile app. Warnings arrive normally. Critical reminders also go to everyone in a room with owners and arrive as critical alerts.",
+            "data": {
+              "timer": "Window open too long",
+              "rain": "Rain",
+              "rain_covered": "Rain, shutter protects",
+              "co2_low": "CO₂ dropped",
+              "co2_high": "CO₂ high (airing)"
+            },
+            "data_description": {
+              "timer": "Reminder when the timer has run out, and its repetitions. Default: warning.",
+              "rain": "Rain while a window is open or tilted. Default: critical.",
+              "rain_covered": "Rain while a window is tilted and its shutter is at most at the ventilation position. Default: hint.",
+              "co2_low": "CO₂ dropped below the lower value while a window is open. Default: hint.",
+              "co2_high": "Suggestion to air the room, CO₂ above the upper value with all windows closed. Default: hint."
+            }
+          }
         }
       },
       "room": {
@@ -47,6 +67,10 @@
           "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
           "owner": "One or more persons in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app), per person to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device is found for any of them, they go to everyone in the settings."
         }
+      },
+      "names": {
+        "title": "Names",
+        "description": "How the windows and doors are called in the messages, e.g. \"Bathroom window\" if the entity is called \"Bathroom window tilted\". The entity's display name is suggested: if it is kept or the field is left empty, the message follows it, even if it changes later."
       },
       "group": {
         "title": "Group",
@@ -160,9 +184,29 @@
         "data_description": {
           "outdoor_temperature": "Temperature sensor or weather entity. Needed for the conditions \"Colder outside than inside\" and \"Outside below threshold\".",
           "rain_sensor": "Binary sensor, \"on\" = rain. Needed for the condition \"Remind immediately when it rains\".",
-          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. They get every reminder; for a room with owners only critical ones (rain), the others go only to the owners' devices there. The mobile app shows hints (CO₂) quietly and critical ones as critical alerts.",
-          "announce_entities": "Notify entities for announcements, e.g. Alexa. They get warnings (window open too long) and critical reminders (rain), no hints (CO₂); for a room with owners only critical ones.",
+          "notify_entities": "Notify entities (notify.*), e.g. the mobile app. They get every reminder; for a room with owners only critical ones, the others go only to the owners' devices there. The mobile app shows hints quietly and critical ones as critical alerts (importance per kind see below).",
+          "announce_entities": "Notify entities for announcements, e.g. Alexa. They get warnings and critical reminders, no hints; for a room with owners only critical ones (importance per kind see below).",
           "persistent_notification": "Also show reminders under notifications in Home Assistant. They disappear once the window is closed."
+        },
+        "sections": {
+          "levels": {
+            "name": "Importance",
+            "description": "Importance per kind of reminder. It decides recipients and urgency: hints do not go to the announcements and arrive quietly in the mobile app. Warnings arrive normally. Critical reminders also go to everyone in a room with owners and arrive as critical alerts.",
+            "data": {
+              "timer": "Window open too long",
+              "rain": "Rain",
+              "rain_covered": "Rain, shutter protects",
+              "co2_low": "CO₂ dropped",
+              "co2_high": "CO₂ high (airing)"
+            },
+            "data_description": {
+              "timer": "Reminder when the timer has run out, and its repetitions. Default: warning.",
+              "rain": "Rain while a window is open or tilted. Default: critical.",
+              "rain_covered": "Rain while a window is tilted and its shutter is at most at the ventilation position. Default: hint.",
+              "co2_low": "CO₂ dropped below the lower value while a window is open. Default: hint.",
+              "co2_high": "Suggestion to air the room, CO₂ above the upper value with all windows closed. Default: hint."
+            }
+          }
         }
       },
       "room": {
@@ -200,6 +244,10 @@
           "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
           "owner": "One or more persons in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app), per person to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device is found for any of them, they go to everyone in the settings."
         }
+      },
+      "names": {
+        "title": "Names",
+        "description": "How the windows and doors are called in the messages, e.g. \"Bathroom window\" if the entity is called \"Bathroom window tilted\". The entity's display name is suggested: if it is kept or the field is left empty, the message follows it, even if it changes later."
       },
       "group": {
         "title": "Group",
@@ -305,6 +353,15 @@
     "switch": {
       "monitoring": {
         "name": "Monitoring"
+      }
+    }
+  },
+  "selector": {
+    "level": {
+      "options": {
+        "hint": "Hint",
+        "warning": "Warning",
+        "critical": "Critical"
       }
     }
   },

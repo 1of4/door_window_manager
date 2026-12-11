@@ -23,9 +23,29 @@
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Bekommen jede Erinnerung; in einem Raum mit Besitzer nur kritische (Regen), die übrigen gehen dort nur an die Geräte der Besitzer. Die Handy-App zeigt Hinweise (CO₂) leise und Kritisches als kritische Mitteilung.",
-          "announce_entities": "Benachrichtigungs-Entitäten für Durchsagen, z. B. Alexa. Bekommen Warnungen (Fenster zu lange offen) und Kritisches (Regen), keine Hinweise (CO₂); in einem Raum mit Besitzer nur Kritisches.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Bekommen jede Erinnerung; in einem Raum mit Besitzer nur kritische, die übrigen gehen dort nur an die Geräte der Besitzer. Die Handy-App zeigt Hinweise leise und Kritisches als kritische Mitteilung (Wichtigkeit je Art siehe unten).",
+          "announce_entities": "Benachrichtigungs-Entitäten für Durchsagen, z. B. Alexa. Bekommen Warnungen und Kritisches, keine Hinweise; in einem Raum mit Besitzer nur Kritisches (Wichtigkeit je Art siehe unten).",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
+        },
+        "sections": {
+          "levels": {
+            "name": "Wichtigkeit",
+            "description": "Wichtigkeit je Art der Erinnerung. Sie bestimmt Empfänger und Dringlichkeit: Hinweise gehen nicht an die Durchsagen und kommen in der Handy-App leise. Warnungen kommen normal. Kritisches geht in einem Raum mit Besitzer zusätzlich an alle und kommt als kritische Mitteilung.",
+            "data": {
+              "timer": "Fenster zu lange offen",
+              "rain": "Regen",
+              "rain_covered": "Regen, Rollladen schützt",
+              "co2_low": "CO₂ gesunken",
+              "co2_high": "CO₂ hoch (Lüften)"
+            },
+            "data_description": {
+              "timer": "Erinnerung nach Ablauf des Timers und ihre Wiederholungen. Voreinstellung: Warnung.",
+              "rain": "Regen bei offenem oder gekipptem Fenster. Voreinstellung: Kritisch.",
+              "rain_covered": "Regen bei gekipptem Fenster, dessen Rollladen höchstens auf der Lüftungsposition steht. Voreinstellung: Hinweis.",
+              "co2_low": "CO₂ bei offenem Fenster unter den unteren Wert gefallen. Voreinstellung: Hinweis.",
+              "co2_high": "Vorschlag zum Lüften, CO₂ über dem oberen Wert bei geschlossenen Fenstern. Voreinstellung: Hinweis."
+            }
+          }
         }
       },
       "room": {
@@ -47,6 +67,10 @@
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
           "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
         }
+      },
+      "names": {
+        "title": "Namen",
+        "description": "So heißen die Fenster und Türen in den Nachrichten, z. B. „Fenster Bad“, wenn die Entität „Fenster Bad gekippt“ heißt. Vorgeschlagen ist der Anzeigename der Entität: Bleibt er stehen oder ist das Feld leer, folgt die Nachricht ihm, auch wenn er sich später ändert."
       },
       "group": {
         "title": "Gruppe",
@@ -160,9 +184,29 @@
         "data_description": {
           "outdoor_temperature": "Temperatursensor oder Wetter-Entität. Nötig für die Bedingungen „Außen kälter als innen“ und „Außen unter Grenzwert“.",
           "rain_sensor": "Binärsensor, „an“ = Regen. Nötig für die Bedingung „Bei Regen sofort erinnern“.",
-          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Bekommen jede Erinnerung; in einem Raum mit Besitzer nur kritische (Regen), die übrigen gehen dort nur an die Geräte der Besitzer. Die Handy-App zeigt Hinweise (CO₂) leise und Kritisches als kritische Mitteilung.",
-          "announce_entities": "Benachrichtigungs-Entitäten für Durchsagen, z. B. Alexa. Bekommen Warnungen (Fenster zu lange offen) und Kritisches (Regen), keine Hinweise (CO₂); in einem Raum mit Besitzer nur Kritisches.",
+          "notify_entities": "Benachrichtigungs-Entitäten (notify.*), z. B. die Handy-App. Bekommen jede Erinnerung; in einem Raum mit Besitzer nur kritische, die übrigen gehen dort nur an die Geräte der Besitzer. Die Handy-App zeigt Hinweise leise und Kritisches als kritische Mitteilung (Wichtigkeit je Art siehe unten).",
+          "announce_entities": "Benachrichtigungs-Entitäten für Durchsagen, z. B. Alexa. Bekommen Warnungen und Kritisches, keine Hinweise; in einem Raum mit Besitzer nur Kritisches (Wichtigkeit je Art siehe unten).",
           "persistent_notification": "Erinnerungen zusätzlich unter Benachrichtigungen in Home Assistant anzeigen. Sie verschwinden, sobald das Fenster zu ist."
+        },
+        "sections": {
+          "levels": {
+            "name": "Wichtigkeit",
+            "description": "Wichtigkeit je Art der Erinnerung. Sie bestimmt Empfänger und Dringlichkeit: Hinweise gehen nicht an die Durchsagen und kommen in der Handy-App leise. Warnungen kommen normal. Kritisches geht in einem Raum mit Besitzer zusätzlich an alle und kommt als kritische Mitteilung.",
+            "data": {
+              "timer": "Fenster zu lange offen",
+              "rain": "Regen",
+              "rain_covered": "Regen, Rollladen schützt",
+              "co2_low": "CO₂ gesunken",
+              "co2_high": "CO₂ hoch (Lüften)"
+            },
+            "data_description": {
+              "timer": "Erinnerung nach Ablauf des Timers und ihre Wiederholungen. Voreinstellung: Warnung.",
+              "rain": "Regen bei offenem oder gekipptem Fenster. Voreinstellung: Kritisch.",
+              "rain_covered": "Regen bei gekipptem Fenster, dessen Rollladen höchstens auf der Lüftungsposition steht. Voreinstellung: Hinweis.",
+              "co2_low": "CO₂ bei offenem Fenster unter den unteren Wert gefallen. Voreinstellung: Hinweis.",
+              "co2_high": "Vorschlag zum Lüften, CO₂ über dem oberen Wert bei geschlossenen Fenstern. Voreinstellung: Hinweis."
+            }
+          }
         }
       },
       "room": {
@@ -200,6 +244,10 @@
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
           "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
         }
+      },
+      "names": {
+        "title": "Namen",
+        "description": "So heißen die Fenster und Türen in den Nachrichten, z. B. „Fenster Bad“, wenn die Entität „Fenster Bad gekippt“ heißt. Vorgeschlagen ist der Anzeigename der Entität: Bleibt er stehen oder ist das Feld leer, folgt die Nachricht ihm, auch wenn er sich später ändert."
       },
       "group": {
         "title": "Gruppe",
@@ -305,6 +353,15 @@
     "switch": {
       "monitoring": {
         "name": "Überwachung"
+      }
+    }
+  },
+  "selector": {
+    "level": {
+      "options": {
+        "hint": "Hinweis",
+        "warning": "Warnung",
+        "critical": "Kritisch"
       }
     }
   },

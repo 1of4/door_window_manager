@@ -21,6 +21,7 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfTemperature,
 )
 from homeassistant.core import (
     CALLBACK_TYPE,
@@ -37,12 +38,14 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers.event import (
     async_track_point_in_time,
     async_track_state_change_event,
+    async_track_time_interval,
 )
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .compat import vol
 from .const import (
@@ -74,6 +77,7 @@ from .const import (
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
     CONF_TILTED_MINUTES,
+    CONF_WINDOW_NAMES,
     CONF_WINDOWS,
     COVER_MANAGER,
     COVER_TOLERANCE,
@@ -87,12 +91,12 @@ from .const import (
     PUSH_DATA,
     REASON_CO2_HIGH,
     REASON_CO2_LOW,
-    REASON_LEVELS,
     REASON_RAIN,
     REASON_RAIN_COVERED,
     REASON_TIMER,
     RESTART_MAX_DOWNTIME,
     SIGNAL_ROOM_UPDATED,
+    STORAGE_HEARTBEAT,
     STORAGE_SAVE_DELAY,
     STORAGE_VERSION,
     WINDOW_OPEN,
@@ -103,6 +107,7 @@ from .settings import (
     async_update_missing_issue,
     cover_manager_shields,
     cover_position,
+    entity_name,
     find_group,
     group_enabled,
     group_options,
@@ -115,6 +120,7 @@ from .settings import (
     person_notify_entities,
     read_number,
     read_temperature,
+    reason_levels,
     room_owners,
     settings_options,
 )
@@ -264,6 +270,8 @@ class RoomManager:
         self.group_entry_id, self.group_options = self._group_state()
         opts = {**DEFAULT_ROOM, **entry.options, **self.group_options}
         self.windows = {entity_id: WindowWatch(entity_id) for entity_id in opts[CONF_WINDOWS]}
+        # Eigene Namen in den Nachrichten; alle anderen Fenster heißen wie ihre Entität
+        self.window_names: dict[str, str] = dict(opts.get(CONF_WINDOW_NAMES) or {})
         self.room_temperature: str | None = opts.get(CONF_ROOM_TEMPERATURE) or None
         self.heating: str | None = opts.get(CONF_HEATING) or None
         self.co2_sensor: str | None = opts.get(CONF_CO2) or None
@@ -304,6 +312,7 @@ class RoomManager:
             self.settings.get(CONF_OUTDOOR_TEMPERATURE) or None
         )
         self.rain_sensor: str | None = self.settings.get(CONF_RAIN_SENSOR) or None
+        self.levels = reason_levels(self.settings)  # Wichtigkeit je Art
         # Regenschutz: Rollläden je Fenster aus CoverManager (mit Lüftungsposition); ändern sich
         # dessen Einträge, lädt der Raum neu.
         self.shields = self._shields()
@@ -396,6 +405,14 @@ class RoomManager:
         self._unsubs.append(
             self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_hass_stop)
         )
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass,
+                self._async_heartbeat,
+                STORAGE_HEARTBEAT,
+                name=f"{DOMAIN} {self.name} heartbeat",
+            )
+        )
         # Erst erinnern, wenn HA läuft: beim Start fehlen sonst evtl. noch die Handys.
         # Läuft HA schon (Neuladen), sofort.
         self._started = True
@@ -457,6 +474,17 @@ class RoomManager:
     def _async_hass_stop(self, _: Event) -> None:
         """HA hält an: Stand mit der Uhrzeit des Anhaltens speichern (beim letzten Schreiben)."""
         self._store.async_delay_save(self._store_data)
+
+    @callback
+    def _async_heartbeat(self, _: datetime) -> None:
+        """Solange ein Fenster offen ist, den Stand mit neuer Uhrzeit speichern.
+
+        Nach einem Absturz fehlt das Speichern beim Herunterfahren. Ohne diesen Takt trüge die
+        Datei die Uhrzeit der letzten Änderung, und ein seit längerem offenes Fenster gälte nach
+        dem Neustart als frisch geöffnet (RESTART_MAX_DOWNTIME).
+        """
+        if any(w.is_open for w in self.windows.values()):
+            self._store.async_delay_save(self._store_data)
 
     @callback
     def _async_save_changes(self) -> None:
@@ -566,6 +594,10 @@ class RoomManager:
         """Erinnert der Raum? Eigene Überwachung an und, falls Mitglied, die der Gruppe."""
         return self.enabled and group_enabled(self.hass, self.group_entry_id)
 
+    def window_name(self, entity_id: str) -> str:
+        """Name eines Fensters in den Nachrichten: der eigene, sonst der der Entität."""
+        return self.window_names.get(entity_id) or entity_name(self.hass, entity_id)
+
     @property
     def reminder_windows(self) -> list[str]:
         """Offene Fenster, an die schon erinnert wurde."""
@@ -662,7 +694,7 @@ class RoomManager:
                         "cond_colder",
                         outdoor=self._degrees(outdoor),
                         indoor=self._degrees(indoor),
-                        margin=self._degrees(self.colder_margin),
+                        margin=self._degrees(self.colder_margin, difference=True),
                     )
                 )
         if self.cond_below:
@@ -940,6 +972,7 @@ class RoomManager:
         return {
             "group": self.group_entry_id,
             "owners": self.owners,
+            "levels": self.levels,
             "notify_targets": {level: self.notify_targets(level) for level in LEVELS},
             "enabled": self.enabled,
             "active": self.active,
@@ -973,6 +1006,7 @@ class RoomManager:
             "covers": self.shields,
             "windows": {
                 w.entity_id: {
+                    "name": self.window_name(w.entity_id),
                     "level": w.level.name.lower(),
                     "since": _iso(w.since),
                     "due": _iso(w.due),
@@ -1044,8 +1078,7 @@ class RoomManager:
         """Erinnerung an ein offenes Fenster; why: Grund als Text, co2: Wert bei REASON_CO2_LOW,
         cover: Position des Rollladens bei REASON_RAIN_COVERED."""
         watch.reason = why
-        state = self.hass.states.get(watch.entity_id)
-        window_name = state.name if state is not None else watch.entity_id
+        window_name = self.window_name(watch.entity_id)
         minutes = _minutes(now - watch.since) if watch.since else 0
         level_key = _level_key(watch.level)
         level_text = self._text(f"state_{level_key}")
@@ -1080,7 +1113,7 @@ class RoomManager:
         Ereignis, Nachricht an die Handys und der neue Stand der Entitäten tragen denselben
         Context, eigens für die Erinnerungen dieser Prüfung. Sein Elternteil ist der Anlass der
         Prüfung (z. B. der Regen). Das Logbuch beschreibt das Ereignis (logbook.py) und zeigt
-        so bei diesen Einträgen den Grund. Die Wichtigkeit folgt aus der Art (REASON_LEVELS).
+        so bei diesen Einträgen den Grund. Die Wichtigkeit folgt aus der Art (self.levels).
         """
         if self._reminder_context is None:
             self._reminder_context = Context(
@@ -1090,7 +1123,7 @@ class RoomManager:
         if details := self._temperature_text():
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
-        level = event["level"] = REASON_LEVELS[event["reason"]]
+        level = event["level"] = self.levels[event["reason"]]
         targets = self.notify_targets(level)
         LOGGER.info(
             "%s: Erinnerung (%s, %s) an %s – %s Grund: %s",
@@ -1202,11 +1235,16 @@ class RoomManager:
     def _ppm(self, value: float) -> str:
         return f"{value:.0f}"
 
-    def _degrees(self, value: float) -> str:
+    def _degrees(self, celsius: float, *, difference: bool = False) -> str:
+        """Temperatur in °C (difference: Abstand) als Text in der Einheit von HA."""
+        unit = self.hass.config.units.temperature_unit
+        value = TemperatureConverter.convert(celsius, UnitOfTemperature.CELSIUS, unit)
+        if difference:  # Abstand: ohne Nullpunkt, z. B. 1 °C = 1,8 °F
+            value -= TemperatureConverter.convert(0, UnitOfTemperature.CELSIUS, unit)
         text = f"{value:.1f}"
         if self.hass.config.language.startswith("de"):
             text = text.replace(".", ",")
-        return f"{text} {self.hass.config.units.temperature_unit}"
+        return f"{text} {unit}"
 
     # ------------------------------------------------------------------
     # Hilfsfunktionen

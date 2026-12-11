@@ -25,6 +25,9 @@ CONF_NOTIFY_ENTITIES: Final = "notify_entities"
 # Durchsagen (z. B. Alexa): bekommen keine Hinweise, nur Warnungen und Kritisches
 CONF_ANNOUNCE_ENTITIES: Final = "announce_entities"
 CONF_PERSISTENT: Final = "persistent_notification"
+# Wichtigkeit je Art der Erinnerung (Abschnitt „Wichtigkeit“, seit 0.14.0): Art → Wichtigkeit.
+# Fehlt eine Art, gilt die Voreinstellung REASON_LEVELS.
+CONF_LEVELS: Final = "levels"
 
 DEFAULT_SETTINGS: Final[dict[str, Any]] = {
     CONF_NOTIFY_ENTITIES: [],
@@ -40,6 +43,9 @@ CONF_CO2: Final = "co2_sensor"
 # Besitzer (Personen, Liste; bis 0.10.0 eine als Text): Nachrichten aufs Handy gehen nur an
 # ihre Geräte
 CONF_OWNER: Final = "owner"
+# Eigene Namen der Fenster in den Nachrichten (Entitäts-ID → Name, seit 0.14.0). Nur die, die
+# vom Anzeigenamen der Entität abweichen; alle anderen folgen ihm.
+CONF_WINDOW_NAMES: Final = "window_names"
 # Raum: Timer (Minuten)
 CONF_OPEN_MINUTES: Final = "open_minutes"
 CONF_TILTED_MINUTES: Final = "tilted_minutes"
@@ -123,13 +129,14 @@ REASON_RAIN_COVERED: Final = "rain_covered"
 REASON_CO2_LOW: Final = "co2_low"  # Fenster offen, CO₂ unter den unteren Wert gefallen
 REASON_CO2_HIGH: Final = "co2_high"  # Fenster zu, CO₂ über dem oberen Wert: lüften
 
-# Wichtigkeit einer Erinnerung, fest nach ihrer Art. Sie bestimmt die Empfänger (kritisch: auch
-# in Räumen mit Besitzer an alle; Hinweise nicht an die Durchsagen) und die Dringlichkeit in der
-# Handy-App.
+# Wichtigkeit einer Erinnerung, je Art in den Einstellungen wählbar (CONF_LEVELS). Sie bestimmt
+# die Empfänger (kritisch: auch in Räumen mit Besitzer an alle; Hinweise nicht an die
+# Durchsagen) und die Dringlichkeit in der Handy-App.
 LEVEL_HINT: Final = "hint"
 LEVEL_WARNING: Final = "warning"
 LEVEL_CRITICAL: Final = "critical"
 LEVELS: Final = (LEVEL_HINT, LEVEL_WARNING, LEVEL_CRITICAL)
+# Voreinstellung je Art; zugleich die Reihenfolge im Formular
 REASON_LEVELS: Final = {
     REASON_TIMER: LEVEL_WARNING,
     REASON_RAIN: LEVEL_CRITICAL,
@@ -169,5 +176,8 @@ SIGNAL_ROOM_UPDATED: Final = f"{DOMAIN}_room_updated"
 # Stand der offenen Fenster je Raum in .storage/door_window_manager.<Eintrags-ID>
 STORAGE_VERSION: Final = 1
 STORAGE_SAVE_DELAY: Final = 10  # Sekunden
-# Nach einem Neustart wird der gespeicherte Stand nur so lange übernommen
+# Solange ein Fenster offen ist, wird der Stand so oft neu gespeichert. Nach einem Absturz (kein
+# Speichern beim Herunterfahren) zeigt die Uhrzeit des Stands so, wann HA zuletzt lief.
+STORAGE_HEARTBEAT: Final = timedelta(minutes=5)
+# Nach einem Neustart wird der gespeicherte Stand nur übernommen, wenn er höchstens so alt ist
 RESTART_MAX_DOWNTIME: Final = timedelta(minutes=15)

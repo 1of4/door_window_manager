@@ -49,8 +49,8 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   zusätzlich unter Benachrichtigungen in Home Assistant. Diese verschwindet, sobald das Fenster
   zu ist. Hat ein Raum **Besitzer** (Personen in Home Assistant), gehen seine Nachrichten nur an
   deren Geräte (siehe *Besitzer*). Jede Erinnerung hat eine **Wichtigkeit** (Hinweis, Warnung,
-  Kritisch), die Empfänger und Dringlichkeit in der Handy-App bestimmt (siehe *Wichtigkeit*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
-  Fenster, Dauer und Temperaturen:
+  Kritisch), je Art einstellbar, die Empfänger und Dringlichkeit in der Handy-App bestimmt (siehe *Wichtigkeit*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
+  Fenster (Name je Fenster einstellbar, siehe *Einrichtung*), Dauer und Temperaturen:
 
   > **Bad**
   > Fenster Bad ist seit 30 min gekippt. Draußen 4,5 °C, drinnen 21,0 °C.
@@ -82,6 +82,10 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
 | Benachrichtigung | Notify-Entitäten (`notify.*`) über `notify.send_message` |
 | Besitzer | Person (`person.*`); ihre Geräte sind die ihrer Tracker |
 
+Temperaturen in °C, °F oder K werden umgerechnet. Die Einheit kommt aus `unit_of_measurement`, bei
+einer Wetter-Entität aus `temperature_unit`; Thermostate und Sensoren ohne Einheit gelten in der
+Einheit von Home Assistant.
+
 ## Installation
 
 1. Ordner `custom_components/door_window_manager` nach
@@ -110,6 +114,7 @@ tragen danach den neuen Namen.
 | Benachrichtigen | Notify-Entitäten, z. B. Handy-App; bekommen jede Erinnerung (in einem Raum mit Besitzer nur kritische, siehe *Wichtigkeit*) | – |
 | Durchsagen | Notify-Entitäten für Durchsagen, z. B. Alexa; bekommen Warnungen und Kritisches, keine Hinweise (in einem Raum mit Besitzer nur Kritisches) | – |
 | Benachrichtigung in Home Assistant | Zusätzlich unter Benachrichtigungen anzeigen | an |
+| Wichtigkeit (Abschnitt, eingeklappt) | Je Art der Erinnerung Hinweis, Warnung oder Kritisch (siehe *Wichtigkeit*) | siehe *Wichtigkeit* |
 
 **Raum**
 
@@ -121,6 +126,14 @@ tragen danach den neuen Namen.
 | Heizung | Optional, nötig für „Heizung läuft“ |
 | CO₂-Sensor | Optional, nötig für die CO₂-Bedingungen |
 | Besitzer | Optional, eine oder mehrere Personen: Die Nachrichten des Raums gehen nur an ihre Geräte (siehe *Besitzer*) |
+
+**Namen**
+
+Je Fenster ein Feld (beschriftet mit der Entitäts-ID): So heißt das Fenster in Nachricht, Ereignis
+und Aktivität. Vorgeschlagen ist der Anzeigename der Entität. Bleibt er stehen oder ist das Feld
+leer, folgt die Nachricht ihm, auch wenn er sich später ändert. Beispiel: Heißt die Entität
+„Fenster Bad gekippt“, lautet die Nachricht sonst „Fenster Bad gekippt ist seit 30 min gekippt“;
+mit dem Namen „Fenster Bad“ heißt sie „Fenster Bad ist seit 30 min gekippt“.
 
 **Timer**
 
@@ -167,8 +180,8 @@ die Nachricht geht an die Geräte aller Besitzer:
    Reparaturhinweis. Findet sich bei keinem Besitzer ein Gerät, gehen die Nachrichten wie ohne
    Besitzer an alle aus den Einstellungen, damit keine Erinnerung verloren geht.
 
-Kritische Erinnerungen (Regen) gehen zusätzlich an alle aus den Einstellungen (siehe
-*Wichtigkeit*). Die Benachrichtigung in Home Assistant und das Ereignis bleiben, wie sie sind. Die
+Kritische Erinnerungen (in der Voreinstellung Regen) gehen zusätzlich an alle aus den
+Einstellungen (siehe *Wichtigkeit*). Die Benachrichtigung in Home Assistant und das Ereignis bleiben, wie sie sind. Die
 Geräte werden bei jeder Nachricht neu bestimmt; ändern sich die Personen, muss der Raum nicht neu
 laden. Welche Geräte gerade gelten, zeigt die Diagnose (`runtime.notify_targets`, je
 Wichtigkeit); das INFO-Log nennt sie bei jeder Erinnerung.
@@ -197,13 +210,24 @@ es kaum hinein. Statt der kritischen Regen-Erinnerung kommt dann ein leiser **Hi
 
 ## Wichtigkeit
 
-Jede Erinnerung hat eine feste Wichtigkeit nach ihrer Art:
+Jede Art von Erinnerung hat eine Wichtigkeit. Sie lässt sich in den Einstellungen im Abschnitt
+**Wichtigkeit** je Art wählen (gilt für alle Räume; die Räume laden danach neu):
 
-| Wichtigkeit | Erinnerung | Raum ohne Besitzer | Raum mit Besitzer | Handy-App |
-|---|---|---|---|---|
-| Hinweis (`hint`) | CO₂ hoch (Lüften), CO₂ gesunken, Regen bei gekipptem Fenster und Rollladen auf Lüftungsposition | Benachrichtigen | nur Besitzer | leise (iOS `passive`) |
-| Warnung (`warning`) | Fenster zu lange offen oder gekippt, auch Wiederholungen | Benachrichtigen + Durchsagen | nur Besitzer | normal (iOS `active`) |
-| Kritisch (`critical`) | Regen (ohne Schutz durch den Rollladen) | Benachrichtigen + Durchsagen | Besitzer + Benachrichtigen + Durchsagen | kritische Mitteilung |
+| Art | Voreinstellung |
+|---|---|
+| Fenster zu lange offen oder gekippt, auch Wiederholungen | Warnung |
+| Regen (ohne Schutz durch den Rollladen) | Kritisch |
+| Regen, Rollladen schützt (gekipptes Fenster, Rollladen auf Lüftungsposition) | Hinweis |
+| CO₂ gesunken | Hinweis |
+| CO₂ hoch (Lüften) | Hinweis |
+
+Die Wichtigkeit bestimmt Empfänger und Dringlichkeit:
+
+| Wichtigkeit | Raum ohne Besitzer | Raum mit Besitzer | Handy-App |
+|---|---|---|---|
+| Hinweis (`hint`) | Benachrichtigen | nur Besitzer | leise (iOS `passive`) |
+| Warnung (`warning`) | Benachrichtigen + Durchsagen | nur Besitzer | normal (iOS `active`) |
+| Kritisch (`critical`) | Benachrichtigen + Durchsagen | Besitzer + Benachrichtigen + Durchsagen | kritische Mitteilung |
 
 - Handy-App: An Notify-Entitäten der Home-Assistant-App geht die Nachricht über deren Dienst
   `notify.mobile_app_<Gerät>` mit `data.push.interruption-level`; nur so kommt die Dringlichkeit
@@ -214,8 +238,8 @@ Jede Erinnerung hat eine feste Wichtigkeit nach ihrer Art:
 - Alle anderen Notify-Entitäten (z. B. Alexa) bekommen die Nachricht wie bisher über
   `notify.send_message`, ohne Dringlichkeit.
 - Die Benachrichtigung in Home Assistant gibt es bei jeder Wichtigkeit. Das Ereignis nennt sie im
-  Feld `level`, das INFO-Log bei jeder Erinnerung, die Diagnose zeigt die Empfänger je Wichtigkeit
-  (`runtime.notify_targets`).
+  Feld `level`, das INFO-Log bei jeder Erinnerung. Die Diagnose eines Raums zeigt die Wichtigkeit
+  je Art (`runtime.levels`) und die Empfänger je Wichtigkeit (`runtime.notify_targets`).
 
 ## Gruppen
 
@@ -224,7 +248,7 @@ Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
 
 - Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur, Heizung,
   CO₂-Sensor und Besitzer bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
-- *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster und Entitäten. Seine eigenen
+- *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster, Entitäten und Namen. Seine eigenen
   Timer und Bedingungen bleiben gespeichert und gelten wieder, wenn er die Gruppe verlässt.
 - Schaltet die Gruppe „Außen kälter als innen“ oder „Heizung läuft“ ein, braucht jeder ihrer
   Räume eine Raumtemperatur bzw. Heizung. Für die CO₂-Bedingungen genügt ein Raum mit
@@ -261,7 +285,7 @@ Bei jeder Erinnerung und jedem Vorschlag zum Lüften feuert `door_window_manager
 | Feld | Inhalt |
 |---|---|
 | `entry_id`, `room` | Eintrag und Name des Raums |
-| `window`, `window_name` | Entität und Anzeigename des Fensters |
+| `window`, `window_name` | Entität und Name des Fensters (eigener Name, sonst Anzeigename der Entität) |
 | `state` | `open` oder `tilted` |
 | `minutes` | Minuten seit dem Öffnen |
 | `reason` | `timer`, `rain`, `rain_covered` (Regen, Rollladen schützt), `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
@@ -359,9 +383,11 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
   dem Öffnen bzw. ab der letzten Erinnerung. Hat sich ein Fenster geändert, während der Raum
   nicht geladen war (z. B. deaktiviert), beginnt sein Timer ab dieser Änderung.
 - Auch ein Neustart von Home Assistant setzt nichts zurück: Jeder Raum speichert den Stand seiner
-  offenen Fenster in `.storage/door_window_manager.<Eintrags-ID>` (bei Änderungen nach 10 s und
-  beim Herunterfahren). Nach dem Start wird er übernommen, wenn das Fenster dieselbe Stellung
-  meldet (oder noch keinen Wert hat) und Home Assistant höchstens 15 min aus war. Meldet sich ein
+  offenen Fenster in `.storage/door_window_manager.<Eintrags-ID>` (bei Änderungen nach 10 s,
+  solange ein Fenster offen ist alle 5 min, und beim Herunterfahren). Nach dem Start wird er
+  übernommen, wenn das Fenster dieselbe Stellung meldet (oder noch keinen Wert hat) und der Stand
+  höchstens 15 min alt ist, Home Assistant also höchstens 15 min aus war. Nach einem Absturz (kein
+  Herunterfahren) zählt die Zeit ab dem letzten Speichern, also bis zu 5 min früher. Meldet sich ein
   Sensor erst nach dem Start, wird sein Stand übernommen, sobald er sich meldet. Sonst gilt ein
   offenes Fenster als offen seit dem Start. Der Stand im Log (INFO): „… nach Neustart übernommen“.
   Auch ein schon verschickter Vorschlag zum Lüften wird gespeichert und kommt nach dem Neuladen
@@ -371,12 +397,13 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
 
 ## Bekannte Einschränkungen
 
-- War Home Assistant länger als 15 min aus oder ist es abgestürzt (kein Herunterfahren), beginnt
-  der Timer eines offenen Fensters nach dem Start von vorn.
-- Temperaturen werden ohne Umrechnung verglichen; alle Sensoren sollten dieselbe Einheit haben.
-- Die Nachricht nennt den Anzeigenamen der Fenster-Entität. Heißt diese z. B.
-  „Fenster Bad gekippt“, lautet die Nachricht „Fenster Bad gekippt ist seit 30 min gekippt“.
-  Abhilfe: den Anzeigenamen der Entität ändern (die Entitäts-ID bleibt).
+- War Home Assistant länger als 15 min aus, beginnt der Timer eines offenen Fensters nach dem
+  Start von vorn: Das Fenster kann zwischendurch zu gewesen sein. Nach einem Absturz zählt die
+  Zeit ab dem letzten Speichern (bis zu 5 min vor dem Absturz).
+- Abstand und Grenzwert der Bedingungen werden in °C eingetragen, auch wenn Home Assistant in °F
+  rechnet; die Nachrichten nennen sie in der Einheit von Home Assistant.
+- Auf der Seite *Namen* sind die Felder mit der Entitäts-ID beschriftet, nicht mit dem
+  Anzeigenamen: Home Assistant kann dort keine Beschriftung je Fenster übersetzen.
 
 ## Fehlersuche
 
@@ -386,7 +413,7 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
 | Keine Nachricht auf dem Handy, aber `binary_sensor.<raum>_erinnerung` ist an | Benachrichtigungsziele in den Einstellungen prüfen. Schlägt das Senden fehl, steht eine Warnung „Nachricht an … nicht gesendet“ im Log. |
 | Nachricht kommt beim falschen Handy an (Raum mit Besitzer) | Diagnose des Raums: `runtime.notify_targets` sind die Empfänger. Fehlt ein Gerät, ist sein Tracker nicht an der Person eingetragen oder es steht ein anderes Gerät der Person unter *Benachrichtigen* (siehe *Besitzer*). |
 | Reparaturhinweis „Entitäten … fehlen“ | Eine eingetragene Entität gibt es nicht mehr (umbenannt oder gelöscht). Unter *Konfigurieren* ersetzen oder entfernen; der Hinweis verschwindet dann von selbst. |
-| Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus oder ist abgestürzt (siehe *Bekannte Einschränkungen*). |
+| Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus, nach einem Absturz gerechnet ab dem letzten Speichern (siehe *Bekannte Einschränkungen*). |
 | Keine CO₂-Nachricht | Hat der Raum einen CO₂-Sensor (in einer Gruppe: der Raum selbst)? Diagnose: `effective_settings.co2_low`/`co2_high` leer = aus. „CO₂ gesunken“ kommt nur einmal je Öffnen und nur nach einem Unterschreiten; „Lüften“ nur bei geschlossenen Fenstern und erneut erst, wenn CO₂ wieder 100 ppm unter dem oberen Wert lag (`co2_suggested` in der Diagnose). |
 | Regen: kritische Erinnerung statt Hinweis, obwohl der Rollladen unten ist | Diagnose des Raums: `runtime.covers` = Rollläden je Fenster aus CoverManager (fehlt das Fenster, steht es in keinem CoverManager-Eintrag unter den Kontakten); `rain_shield` am Fenster leer = Rollladen zu hoch, ohne Wert oder Fenster nicht gekippt. |
 | Bedingung gilt immer als erfüllt | Der Sensor hat keinen Wert; der Grund der Erinnerung sagt dann „kein Wert, gilt als erfüllt“. |
@@ -396,7 +423,7 @@ Für mehr Einzelheiten:
 
 - **Diagnose herunterladen** (*Einstellungen → Geräte & Dienste → DoorWindowManager → ⋮ →
   Diagnose herunterladen*): Einstellungen, gültige Werte (auch die von der Gruppe), Zustände der
-  beteiligten Entitäten, Bedingungen mit Werten und der Stand jedes Fensters (offen seit, fällig,
+  beteiligten Entitäten, Bedingungen mit Werten und der Stand jedes Fensters (Name, offen seit, fällig,
   Erinnerungen, Grund). Enthält nur Entitäts-IDs und Zustände, keine Zugangsdaten.
 - **Log auf INFO** (siehe *Grund einer Erinnerung*): jede Erinnerung mit Grund, Fenster ohne Wert,
   Übernahme nach Neustart. Mit `debug` zusätzlich jedes Öffnen mit seinem Termin und jedes

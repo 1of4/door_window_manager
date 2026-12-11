@@ -2,18 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_CLOSED, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_CLOSED,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import slugify
 from homeassistant.util.hass_dict import HassKey
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import (
     CONF_ANNOUNCE_ENTITIES,
     CONF_ENTRY_TYPE,
+    CONF_LEVELS,
     CONF_MEMBERS,
     CONF_NOTIFY_ENTITIES,
     CONF_OUTDOOR_TEMPERATURE,
@@ -26,6 +36,8 @@ from .const import (
     ENTRY_TYPE_ROOM,
     ENTRY_TYPE_SETTINGS,
     GROUP_KEYS,
+    LEVELS,
+    REASON_LEVELS,
 )
 
 # Reparaturhinweise „Entitäten fehlen“: einer für die Einstellungen, je Raum einer
@@ -104,17 +116,47 @@ def settings_options(hass: HomeAssistant) -> dict[str, Any]:
     return {**DEFAULT_SETTINGS, **(entry.options if entry else {})}
 
 
+def reason_levels(settings: Mapping[str, Any]) -> dict[str, str]:
+    """Wichtigkeit je Art laut Einstellungen; fehlt eine oder ist sie unbekannt, die Voreinstellung."""
+    stored = settings.get(CONF_LEVELS)
+    if not isinstance(stored, Mapping):
+        stored = {}
+    return {
+        reason: stored[reason] if stored.get(reason) in LEVELS else default
+        for reason, default in REASON_LEVELS.items()
+    }
+
+
 def read_temperature(hass: HomeAssistant, entity_id: str | None) -> float | None:
-    """Temperatur eines Sensors, Wetters oder Thermostats; None ohne Wert."""
+    """Temperatur eines Sensors, Wetters oder Thermostats in °C; None ohne Wert.
+
+    Umgerechnet aus der Einheit der Entität: Sensor unit_of_measurement, Wetter
+    temperature_unit; Thermostate melden in der Einheit von HA. Ist die Einheit keine
+    Temperatureinheit oder fehlt sie, gilt die von HA.
+    """
     if not entity_id or (state := hass.states.get(entity_id)) is None:
         return None
+    system_unit = hass.config.units.temperature_unit
     if state.domain == "weather":
         value: Any = state.attributes.get("temperature")
+        unit: Any = state.attributes.get("temperature_unit")
     elif state.domain == "climate":
         value = state.attributes.get("current_temperature")
+        unit = system_unit
     else:
         value = state.state
-    return _number(value)
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    if (number := _number(value)) is None:
+        return None
+    if unit not in TemperatureConverter.VALID_UNITS:
+        unit = system_unit
+    return TemperatureConverter.convert(number, unit, UnitOfTemperature.CELSIUS)
+
+
+def entity_name(hass: HomeAssistant, entity_id: str) -> str:
+    """Anzeigename einer Entität; ohne Zustand ihre ID."""
+    state = hass.states.get(entity_id)
+    return state.name if state is not None else entity_id
 
 
 def read_number(hass: HomeAssistant, entity_id: str | None) -> float | None:
