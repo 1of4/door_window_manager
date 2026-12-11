@@ -1822,7 +1822,7 @@ async def test_flow_settings(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == SETTINGS_TITLE == "⚙️ Einstellungen"
-    assert result["result"].minor_version == 2
+    assert result["result"].minor_version == 3
     assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_SETTINGS}
     assert result["options"] == {
         CONF_OUTDOOR_TEMPERATURE: OUTDOOR,
@@ -1850,7 +1850,7 @@ async def test_migrate_settings_title(hass: HomeAssistant) -> None:
     await _start(hass, room)
     assert settings.title == SETTINGS_TITLE
     assert room.title == SETTINGS_TITLE_OLD
-    assert settings.minor_version == room.minor_version == 2
+    assert settings.minor_version == room.minor_version == 3
     assert room.state is ConfigEntryState.LOADED
     assert future.state is ConfigEntryState.MIGRATION_ERROR
 
@@ -1862,8 +1862,36 @@ async def test_migrate_settings_title(hass: HomeAssistant) -> None:
     # Vor dem Update selbst umbenannt: bleibt so
     hass.config_entries.async_update_entry(settings, title="Allgemein", minor_version=1)
     assert await hass.config_entries.async_reload(settings.entry_id)
-    assert (settings.title, settings.minor_version) == ("Allgemein", 2)
+    assert (settings.title, settings.minor_version) == ("Allgemein", 3)
     assert settings.state is ConfigEntryState.LOADED
+
+
+async def test_migrate_group_title(hass: HomeAssistant) -> None:
+    """1.3: Gruppen bekommen „🏢“ vor den Titel und stehen so gleich nach den Einstellungen.
+    Gerät und Entitäten heißen ohne; Räume behalten ihren Titel. Nur einmal."""
+    _states(hass)
+    _settings(hass)
+    bad = _room(hass)
+    group = _group(hass, [bad])
+    await _start(hass, bad)
+    assert (group.title, group.minor_version) == ("🏢 Obergeschoss", 3)
+    assert (bad.title, bad.minor_version) == ("Bad", 3)
+    assert group.data[CONF_NAME] == "Obergeschoss"
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), group.entry_id)
+    assert device.name == "Obergeschoss"
+    assert group.runtime_data.name == "Obergeschoss"
+
+    # Danach ohne Symbol umbenannt (⋮ → Umbenennen): bleibt so
+    hass.config_entries.async_update_entry(group, title="Obergeschoss")
+    assert await hass.config_entries.async_reload(group.entry_id)
+    await hass.async_block_till_done()
+    assert group.title == "Obergeschoss"
+
+    # Schon mit Symbol: nicht doppelt
+    hass.config_entries.async_update_entry(group, title="🏢 Dach", minor_version=2)
+    assert await hass.config_entries.async_reload(group.entry_id)
+    await hass.async_block_till_done()
+    assert (group.title, group.minor_version) == ("🏢 Dach", 3)
 
 
 async def test_flow_room(hass: HomeAssistant) -> None:
@@ -2066,7 +2094,7 @@ async def test_flow_group(hass: HomeAssistant) -> None:
         _page(group, timer=timer, conditions={CONF_COND_COLDER: True, CONF_COND_HEATING: False}),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Obergeschoss"
+    assert result["title"] == "🏢 Obergeschoss"  # oben in der Liste, nach den Einstellungen
     assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_GROUP, CONF_NAME: "Obergeschoss"}
     assert result["options"] == {
         **{key: DEFAULT_ROOM[key] for key in GROUP_KEYS},
@@ -2553,12 +2581,16 @@ async def test_reconfigure_rename(
     assert notify_calls[-1].data["title"] == "Gästebad"
 
     result = await _reconfigure(hass, group)
+    assert result["description_placeholders"] == {"name": "Obergeschoss"}  # ohne Symbol
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_NAME: "Erdgeschoss"}
     )
     assert result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
-    assert group.title == "Erdgeschoss"
+    assert group.title == "🏢 Erdgeschoss"
+    assert group.data[CONF_NAME] == "Erdgeschoss"
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), group.entry_id)
+    assert device.name == "Erdgeschoss"
     assert kueche.runtime_data.group_entry_id == group.entry_id
 
     result = await _reconfigure(hass, settings)

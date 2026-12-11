@@ -9,6 +9,7 @@ from homeassistant.helpers.entity import Entity
 from .const import DOMAIN
 from .room import RoomManager
 from .room_group import GroupManager
+from .settings import device_name
 
 type Manager = RoomManager | GroupManager
 
@@ -26,7 +27,7 @@ class RoomEntity(Entity):
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name=entry.title,
+            name=device_name(entry),
             manufacturer="DoorWindowManager",
             model=manager.DEVICE_MODEL,
             entry_type=DeviceEntryType.SERVICE,

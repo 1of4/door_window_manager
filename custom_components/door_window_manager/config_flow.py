@@ -62,11 +62,13 @@ from .const import (
     TIMER_KEYS,
 )
 from .settings import (
+    device_name,
     entity_name,
     find_group,
     group_entries,
     group_members,
     group_options,
+    group_title,
     is_group,
     is_settings,
     reason_levels,
@@ -450,7 +452,8 @@ class DoorWindowManagerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Einstellungen, einen Raum oder eine Gruppe anlegen."""
 
     VERSION = 1
-    MINOR_VERSION = 2  # 1.2: Titel „⚙️ Einstellungen“ (siehe async_migrate_entry)
+    # 1.2: Titel „⚙️ Einstellungen“, 1.3: „🏢“ vor dem Titel der Gruppen (siehe async_migrate_entry)
+    MINOR_VERSION = 3
 
     @staticmethod
     @callback
@@ -511,7 +514,7 @@ class DoorWindowManagerConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors[CONF_NAME] = "name_empty"
             if not errors:
                 return self.async_create_entry(
-                    title=name,
+                    title=group_title(name),
                     data={CONF_ENTRY_TYPE: ENTRY_TYPE_GROUP, CONF_NAME: name},
                     options=values,
                 )
@@ -560,16 +563,17 @@ class DoorWindowManagerConfigFlow(ConfigFlow, domain=DOMAIN):
             ):
                 errors[CONF_NAME] = "name_exists"
             else:
+                title = group_title(name) if is_group(entry) else name
                 return self.async_update_reload_and_abort(
-                    entry, title=name, data_updates={CONF_NAME: name}
+                    entry, title=title, data_updates={CONF_NAME: name}
                 )
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                reconfigure_schema(), user_input or {CONF_NAME: entry.title}
+                reconfigure_schema(), user_input or {CONF_NAME: device_name(entry)}
             ),
             errors=errors,
-            description_placeholders={"name": entry.title},
+            description_placeholders={"name": device_name(entry)},
         )
 
 
@@ -642,7 +646,7 @@ class DoorWindowManagerOptionsFlow(OptionsFlow):
             step_id="member",
             data_schema=room_schema(self.hass, values, names=True),
             errors=errors,
-            description_placeholders={"group": self._group.title},
+            description_placeholders={"group": device_name(self._group)},
         )
 
     async def async_step_group(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

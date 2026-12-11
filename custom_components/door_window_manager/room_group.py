@@ -28,7 +28,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import SIGNAL_ROOM_UPDATED
 from .room import RoomManager
-from .settings import DATA_GROUP_ENABLED, group_enabled, group_members
+from .settings import DATA_GROUP_ENABLED, device_name, group_enabled, group_members
 
 # Räume in diesen Zuständen zählen mit (beim Laden schon, beim Entladen nicht mehr)
 _COUNTED_STATES = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS)
@@ -67,7 +67,7 @@ class GroupManager:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self.name = entry.title
+        self.name = device_name(entry)
         self.members = group_members(entry)
         self._listeners: list[Callable[[Context | None], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []

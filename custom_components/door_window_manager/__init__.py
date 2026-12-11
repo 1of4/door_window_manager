@@ -8,7 +8,14 @@ from homeassistant.const import Platform
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers.start import async_at_started
 
-from .const import CO2_NOTIFICATION, CONF_WINDOWS, DOMAIN, SETTINGS_TITLE, SETTINGS_TITLE_OLD
+from .const import (
+    CO2_NOTIFICATION,
+    CONF_WINDOWS,
+    DOMAIN,
+    GROUP_TITLE_PREFIX,
+    SETTINGS_TITLE,
+    SETTINGS_TITLE_OLD,
+)
 from .room import DATA_SNAPSHOTS, RoomManager, room_store
 from .room_group import GroupManager, async_link_room_device
 from .settings import (
@@ -16,6 +23,7 @@ from .settings import (
     SETTINGS_ISSUE,
     async_check_settings_entities,
     async_update_missing_issue,
+    group_title,
     is_group,
     is_settings,
 )
@@ -33,6 +41,9 @@ async def async_migrate_entry(hass: HomeAssistant, entry: DoorWindowManagerConfi
 
     1.2: Der Eintrag „Einstellungen“ heißt „⚙️ Einstellungen“ und steht so oben in der Liste;
     einen selbst vergebenen Titel behält er. Einmalig: Wer ihn danach zurück umbenennt, bleibt dabei.
+
+    1.3: Gruppen bekommen „🏢“ vor den Titel und stehen so gleich nach den Einstellungen; Gerät
+    und Entitäten heißen ohne. Ebenfalls einmalig.
     """
     if entry.version > 1:
         return False  # von einer neueren Version angelegt
@@ -41,6 +52,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: DoorWindowManagerConfi
         if is_settings(entry) and title == SETTINGS_TITLE_OLD:
             title = SETTINGS_TITLE
         hass.config_entries.async_update_entry(entry, title=title, minor_version=2)
+    if entry.minor_version < 3:
+        title = entry.title
+        if is_group(entry) and not title.startswith(GROUP_TITLE_PREFIX):
+            title = group_title(title)
+        hass.config_entries.async_update_entry(entry, title=title, minor_version=3)
     return True
 
 

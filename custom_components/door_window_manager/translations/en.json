@@ -128,7 +128,7 @@
           "members": "Rooms"
         },
         "data_description": {
-          "name": "Name of the group. Each name only once (also not as a room).",
+          "name": "Name of the group. Each name only once (also not as a room). In the list of entries it gets 🏢 in front so the groups are listed at the top, right after the settings.",
           "members": "Each room can only be in one group. Reminders are sent only if monitoring is on for both the room and the group."
         },
         "sections": {

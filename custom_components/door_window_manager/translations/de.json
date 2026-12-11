@@ -128,7 +128,7 @@
           "members": "Räume"
         },
         "data_description": {
-          "name": "Name der Gruppe. Jeder Name nur einmal (auch nicht als Raum).",
+          "name": "Name der Gruppe. Jeder Name nur einmal (auch nicht als Raum). In der Liste der Einträge steht 🏢 davor, damit die Gruppen oben stehen, gleich nach den Einstellungen.",
           "members": "Jeder Raum kann nur in einer Gruppe sein. Erinnert wird nur, wenn die Überwachung des Raums und die der Gruppe an sind."
         },
         "sections": {

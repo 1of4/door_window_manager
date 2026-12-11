@@ -273,6 +273,10 @@ einer Seite.
 - Die Erinnerungen selbst verschickt weiter jeder Raum (Titel = Name des Raums).
 - Auf der Geräteseite eines Raums steht „Verbunden über *Gruppe*“, die Geräteseite der Gruppe
   listet ihre Räume. So sieht man direkt, welche Räume ihre Einstellungen von einer Gruppe haben.
+- In der Liste der Einträge stehen Gruppen mit 🏢 vor dem Namen oben, gleich nach den
+  Einstellungen (HA sortiert nur nach dem Titel). Gerät und Entitäten heißen ohne das Symbol.
+  Gruppen aus älteren Versionen bekommen es beim ersten Start von 0.15.2 einmalig; wer es über
+  *⋮ → Umbenennen* entfernt, behält den Titel ohne.
 
 ## Entitäten pro Raum
 

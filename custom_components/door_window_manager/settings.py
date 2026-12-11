@@ -36,6 +36,7 @@ from .const import (
     ENTRY_TYPE_ROOM,
     ENTRY_TYPE_SETTINGS,
     GROUP_KEYS,
+    GROUP_TITLE_PREFIX,
     LEVELS,
     REASON_LEVELS,
 )
@@ -58,6 +59,18 @@ def is_settings(entry: ConfigEntry) -> bool:
 
 def is_group(entry: ConfigEntry) -> bool:
     return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_GROUP
+
+
+def group_title(name: str) -> str:
+    """Titel des Eintrags einer Gruppe zu ihrem Namen."""
+    return f"{GROUP_TITLE_PREFIX}{name}"
+
+
+def device_name(entry: ConfigEntry) -> str:
+    """Name von Gerät und Entitäten: der Titel, bei Gruppen ohne das Symbol davor."""
+    if is_group(entry):
+        return entry.title.removeprefix(GROUP_TITLE_PREFIX)
+    return entry.title
 
 
 def room_entries(hass: HomeAssistant) -> list[ConfigEntry]:

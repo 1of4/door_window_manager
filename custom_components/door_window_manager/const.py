@@ -20,6 +20,10 @@ SETTINGS_UNIQUE_ID: Final = "settings"
 # so stehen die Einstellungen oben. Bis 0.15.0 hieß der Eintrag „Einstellungen“ (Migration 1.2).
 SETTINGS_TITLE: Final = "⚙️ Einstellungen"
 SETTINGS_TITLE_OLD: Final = "Einstellungen"
+# Steht vor dem Titel jeder Gruppe, damit die Gruppen gleich nach den Einstellungen stehen
+# (⚙️ vor 🏢, Symbole vor Ziffern und Buchstaben). Gerät und Entitäten heißen ohne
+# (siehe device_name); bestehende Gruppen bekommen es mit Migration 1.3.
+GROUP_TITLE_PREFIX: Final = "🏢 "
 
 # Einstellungen (gelten für alle Räume)
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
