@@ -21,7 +21,12 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.door_window_manager.const import CONF_COND_RAIN, DOMAIN, EVENT_REMINDER
+from custom_components.door_window_manager.const import (
+    CONF_COND_RAIN,
+    CONF_RAIN_DELAY,
+    DOMAIN,
+    EVENT_REMINDER,
+)
 
 from .test_door_window_manager import (
     RAIN,
@@ -67,7 +72,7 @@ async def test_logbook_shows_reason(recorder_mock, hass: HomeAssistant) -> None:
     async_mock_service(hass, "notify", "send_message")
     _states(hass)
     _settings(hass)
-    await _start(hass, _room(hass, **{CONF_COND_RAIN: True}))
+    await _start(hass, _room(hass, **{CONF_COND_RAIN: True, CONF_RAIN_DELAY: 0}))
 
     await _set(hass, WINDOW, "tilted")
     await _set(hass, RAIN, "on")

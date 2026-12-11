@@ -3,8 +3,9 @@
 Custom Integration für Home Assistant: erinnert an offene und gekippte Fenster und Türen. Jeder
 Raum wird als eigener Eintrag eingerichtet. Ist ein Fenster länger offen oder gekippt als
 erlaubt, kommt eine Erinnerung, auf Wunsch nur unter Bedingungen (z. B. draußen kälter als
-drinnen). Bei Regen erinnert die Integration sofort, mit CO₂-Sensor auch, sobald die Luft wieder
-frisch ist, und sie schlägt Lüften vor, wenn die Luft bei geschlossenen Fenstern schlecht wird.
+drinnen). Bei Regen erinnert die Integration sofort, mit Raumtemperatur auch, sobald der Raum
+spürbar abgekühlt ist, mit CO₂-Sensor, sobald die Luft wieder frisch ist, und sie schlägt Lüften
+vor, wenn die Luft bei geschlossenen Fenstern schlecht wird.
 In einer Ruhezeit (z. B. nachts) schweigt sie.
 
 ## Funktionen
@@ -23,11 +24,19 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind und
   das Fenster noch offen ist. Hat ein Sensor keinen Wert, gilt seine Bedingung als erfüllt:
   lieber einmal zu oft erinnern.
-- **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist (oder wird es bei
-  Regen geöffnet), kommt sofort eine Erinnerung, unabhängig von Timer und Bedingungen. Jeder
-  neue Regen erinnert wieder. Ist das Fenster nur gekippt und steht sein Rollladen höchstens auf
+- **Regen:** Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, kommt sofort eine
+  Erinnerung, unabhängig von Timer und Bedingungen. Jeder neue Regen erinnert wieder. Wer bei
+  Regen öffnet, weiß es: Frühestens nach der Wartezeit „Regen: frühestens nach“ (Voreinstellung
+  5 min ab dem Öffnen) kommt die Erinnerung; ist das Fenster dann schon zu, gar keine. Ist das Fenster nur gekippt und steht sein Rollladen höchstens auf
   der Lüftungsposition, kommt stattdessen nur ein Hinweis (siehe *Regenschutz durch den
   Rollladen*).
+- **Temperatur beim Öffnen:** Hat der Raum eine Raumtemperatur, merkt sich die Integration ihren
+  Wert beim Öffnen (fehlt er, den ersten danach; er übersteht Neuladen und Neustart). Jede
+  Nachricht zu einem Fenster nennt den Unterschied seitdem, auch die Durchsagen.
+  - *Raum abgekühlt:* Ist der Raum seit dem Öffnen um den eingestellten Wert kälter
+    (Voreinstellung 2,0 °C), kommt sofort eine Erinnerung, ohne auf den Timer zu warten, wenn die
+    übrigen Bedingungen erfüllt sind (sonst, sobald sie es sind). Einmal je Öffnen. Ohne
+    Raumtemperatur lässt sich das nicht einschalten.
 - **CO₂** (Raum mit CO₂-Sensor, beides einzeln einschaltbar):
   - *CO₂ gesunken:* Fällt CO₂ bei offenem Fenster unter den unteren Wert (Voreinstellung
     600 ppm), kommt sofort eine Erinnerung, ohne auf den Timer zu warten, wenn die übrigen
@@ -50,10 +59,14 @@ In einer Ruhezeit (z. B. nachts) schweigt sie.
   zu ist. Hat ein Raum **Besitzer** (Personen in Home Assistant), gehen seine Nachrichten nur an
   deren Geräte (siehe *Besitzer*). Jede Erinnerung hat eine **Wichtigkeit** (Hinweis, Warnung,
   Kritisch), je Art einstellbar, die Empfänger und Dringlichkeit in der Handy-App bestimmt (siehe *Wichtigkeit*). Die Texte sind übersetzt (Deutsch, Englisch) und nennen
-  Fenster (Name je Fenster einstellbar, siehe *Einrichtung*), Dauer und Temperaturen:
+  Fenster (Name je Fenster einstellbar, siehe *Einrichtung*), Dauer und Temperaturen, mit
+  Raumtemperatur auch den Unterschied seit dem Öffnen:
 
   > **Bad**
-  > Fenster Bad ist seit 30 min gekippt. Draußen 4,5 °C, drinnen 21,0 °C.
+  > Fenster Bad ist seit 30 min gekippt. Draußen 4,5 °C, drinnen 19,5 °C, 1,5 °C kälter als beim Öffnen.
+
+  > **Küche**
+  > Fenster Küche ist seit 12 min offen, der Raum kühlt aus. Draußen 4,5 °C, drinnen 19,0 °C, 2,0 °C kälter als beim Öffnen.
 
   > **Büro**
   > CO₂ bei 1250 ppm, alle Fenster zu: Bitte lüften. Draußen 4,5 °C, drinnen 21,0 °C.
@@ -163,7 +176,10 @@ ausgewähltes Fenster bekommt sein Feld beim nächsten Öffnen.
 | Außen unter Grenzwert | Außentemperatur < Grenzwert | aus |
 | Grenzwert außen | °C | 12,0 |
 | Heizung läuft | Heizung des Raums heizt gerade | aus |
+| Raum abgekühlt: sofort erinnern | siehe *Funktionen*; braucht eine Raumtemperatur (Gruppe: in mindestens einem Raum) | aus |
+| Abgekühlt um | Temperaturabfall seit dem Öffnen in °C | 2,0 |
 | Bei Regen sofort erinnern | siehe *Funktionen* | aus |
+| Regen: frühestens nach | Minuten ab dem Öffnen, vor denen nicht wegen Regen erinnert wird; 0 = sofort | 5 |
 | CO₂ gesunken: sofort erinnern | siehe *Funktionen*; braucht einen CO₂-Sensor | aus |
 | CO₂ unter | unterer Wert in ppm | 600 |
 | CO₂ hoch: Lüften vorschlagen | siehe *Funktionen*; braucht einen CO₂-Sensor | aus |
@@ -227,6 +243,7 @@ Jede Art von Erinnerung hat eine Wichtigkeit. Sie lässt sich in den Einstellung
 | Art | Voreinstellung |
 |---|---|
 | Fenster zu lange offen oder gekippt, auch Wiederholungen | Warnung |
+| Raum abgekühlt | Warnung |
 | Regen (ohne Schutz durch den Rollladen) | Kritisch |
 | Regen, Rollladen schützt (gekipptes Fenster, Rollladen auf Lüftungsposition) | Hinweis |
 | CO₂ gesunken | Hinweis |
@@ -304,15 +321,18 @@ Bei jeder Erinnerung und jedem Vorschlag zum Lüften feuert `door_window_manager
 | `window`, `window_name` | Entität und Name des Fensters (eigener Name, sonst Anzeigename der Entität) |
 | `state` | `open` oder `tilted` |
 | `minutes` | Minuten seit dem Öffnen |
-| `reason` | `timer`, `rain`, `rain_covered` (Regen, Rollladen schützt), `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
+| `reason` | `timer`, `cooled` (Raum abgekühlt), `rain`, `rain_covered` (Regen, Rollladen schützt), `co2_low` (CO₂ gesunken) oder `co2_high` (Lüften) |
 | `level` | Wichtigkeit: `hint`, `warning` oder `critical` (siehe *Wichtigkeit*) |
 | `reason_text` | Grund als Text in der Sprache von Home Assistant (siehe *Grund einer Erinnerung*) |
 | `count` | Erinnerungen per Timer seit dem Öffnen |
+| `temperature_start` | Raumtemperatur beim Öffnen in der Einheit von Home Assistant (ohne Raumtemperatur leer) |
+| `temperature_change` | Änderung seitdem, negativ = kälter (ohne Wert leer) |
 | `co2` | Nur bei `co2_low` und `co2_high`: CO₂ in ppm |
 | `cover_position` | Nur bei `rain_covered`: Position des Rollladens in % |
 
 Beim Vorschlag zum Lüften (`co2_high`) betrifft die Nachricht kein einzelnes Fenster:
-`window`, `window_name`, `state`, `minutes` und `count` sind dann leer (`null`).
+`window`, `window_name`, `state`, `minutes`, `count`, `temperature_start` und
+`temperature_change` sind dann leer (`null`).
 
 Beispiel: Bei Regen zusätzlich eine Durchsage machen.
 
@@ -351,6 +371,7 @@ im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt ku
 | Regen in der Ruhezeit | es regnet, unabhängig von Timer, Bedingungen und Ruhezeit |
 | Regen, Rollladen schützt | es regnet, aber nur gekippt und Rollladen auf 30 % (Lüftungsposition 30 %) |
 | CO₂ gesunken | CO₂ unter 600 ppm (580 ppm); außen kälter als innen (…) |
+| Raum abgekühlt | seit dem Öffnen um 2,0 °C abgekühlt (21,0 °C → 19,0 °C, ab 2,0 °C); keine Bedingungen |
 | Lüften | CO₂ über 1200 ppm (1250 ppm), alle Fenster zu |
 
 Im Log steht jede Erinnerung auf INFO mit Nachricht und Grund. Damit sie erscheint:
@@ -435,6 +456,7 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
 | Reparaturhinweis „Entitäten … fehlen“ | Eine eingetragene Entität gibt es nicht mehr (umbenannt oder gelöscht). Unter *Konfigurieren* ersetzen oder entfernen; der Hinweis verschwindet dann von selbst. |
 | Fenster wird nach einem Neustart wieder als frisch geöffnet behandelt | Home Assistant war länger als 15 min aus, nach einem Absturz gerechnet ab dem letzten Speichern (siehe *Bekannte Einschränkungen*). |
 | Keine CO₂-Nachricht | Hat der Raum einen CO₂-Sensor (in einer Gruppe: der Raum selbst)? Diagnose: `effective_settings.co2_low`/`co2_high` leer = aus. „CO₂ gesunken“ kommt nur einmal je Öffnen und nur nach einem Unterschreiten; „Lüften“ nur bei geschlossenen Fenstern und erneut erst, wenn CO₂ wieder 100 ppm unter dem oberen Wert lag (`co2_suggested` in der Diagnose). |
+| Keine Nachricht „Raum abgekühlt“ | Diagnose des Raums: `effective_settings.cooled_by` leer = aus (auch in einer Gruppe, wenn der Raum keine Raumtemperatur hat). Am Fenster: `temperature` = Wert beim Öffnen, `cooled_reminded` = schon gesendet (nur einmal je Öffnen). Die übrigen Bedingungen müssen erfüllt sein, in der Ruhezeit kommt sie an deren Ende. |
 | Regen: kritische Erinnerung statt Hinweis, obwohl der Rollladen unten ist | Diagnose des Raums: `runtime.covers` = Rollläden je Fenster aus CoverManager (fehlt das Fenster, steht es in keinem CoverManager-Eintrag unter den Kontakten); `rain_shield` am Fenster leer = Rollladen zu hoch, ohne Wert oder Fenster nicht gekippt. |
 | Bedingung gilt immer als erfüllt | Der Sensor hat keinen Wert; der Grund der Erinnerung sagt dann „kein Wert, gilt als erfüllt“. |
 | Raum stimmt nicht mit der Gruppe überein | Timer und Bedingungen kommen von der Gruppe; die Geräteseite des Raums zeigt „Verbunden über *Gruppe*“. |

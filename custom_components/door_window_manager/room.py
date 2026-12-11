@@ -60,9 +60,11 @@ from .const import (
     CONF_COND_CO2_HIGH,
     CONF_COND_CO2_LOW,
     CONF_COND_COLDER,
+    CONF_COND_COOLED,
     CONF_COND_HEATING,
     CONF_COND_QUIET,
     CONF_COND_RAIN,
+    CONF_COOLED_BY,
     CONF_HEATING,
     CONF_NOTIFY_ENTITIES,
     CONF_OPEN_MINUTES,
@@ -73,6 +75,7 @@ from .const import (
     CONF_QUIET_END,
     CONF_QUIET_RAIN,
     CONF_QUIET_START,
+    CONF_RAIN_DELAY,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
@@ -91,6 +94,7 @@ from .const import (
     PUSH_DATA,
     REASON_CO2_HIGH,
     REASON_CO2_LOW,
+    REASON_COOLED,
     REASON_RAIN,
     REASON_RAIN_COVERED,
     REASON_TIMER,
@@ -159,6 +163,11 @@ def _time(value: str | None) -> datetime | None:
     return dt_util.as_utc(parsed)
 
 
+def _float(value: Any) -> float | None:
+    """Zahl aus der gespeicherten Datei; ValueError/TypeError, wenn sie sich nicht lesen lässt."""
+    return None if value is None else float(value)
+
+
 def window_level(state: State | None) -> WindowLevel | None:
     """Stellung laut Sensor; None ohne Wert (unavailable, unknown, Entität fehlt).
 
@@ -191,6 +200,9 @@ class WindowWatch:
     quiet_held: bool = False  # fällige Erinnerung wegen der Ruhezeit zurückgehalten
     co2_armed: bool = False  # CO₂ war seit dem Öffnen mindestens beim unteren Wert
     co2_reminded: bool = False  # CO₂-Erinnerung seit dem Öffnen gesendet (nur einmal)
+    # Raumtemperatur beim Öffnen in °C (ohne Wert beim Öffnen: der erste danach)
+    temperature: float | None = None
+    cooled_reminded: bool = False  # Erinnerung „abgekühlt“ seit dem Öffnen gesendet (nur einmal)
 
     @property
     def is_open(self) -> bool:
@@ -200,7 +212,11 @@ class WindowWatch:
     def reminded(self) -> bool:
         """Offen und schon erinnert."""
         return self.is_open and (
-            self.reminders > 0 or self.rain_reminded or self.rain_hinted or self.co2_reminded
+            self.reminders > 0
+            or self.rain_reminded
+            or self.rain_hinted
+            or self.co2_reminded
+            or self.cooled_reminded
         )
 
 
@@ -244,6 +260,9 @@ def _parse_snapshot(data: dict[str, Any] | None) -> RoomSnapshot | None:
                 # Erst seit 0.8.0 gespeichert
                 co2_armed=bool(window.get("co2_armed", False)),
                 co2_reminded=bool(window.get("co2_reminded", False)),
+                # Erst seit 0.16.0 gespeichert
+                temperature=_float(window.get("temperature")),
+                cooled_reminded=bool(window.get("cooled_reminded", False)),
             )
             for entity_id, window in data["windows"].items()
         }
@@ -286,7 +305,13 @@ class RoomManager:
         self.cond_below = bool(opts[CONF_COND_BELOW])
         self.outdoor_threshold = float(opts[CONF_OUTDOOR_THRESHOLD])
         self.cond_heating = bool(opts[CONF_COND_HEATING])
+        # Abkühlung seit dem Öffnen in °C, ab der erinnert wird; None = aus. Ein Raum ohne
+        # Raumtemperatur (in einer Gruppe möglich) hat keine.
+        self.cooled_by: float | None = None
+        if opts[CONF_COND_COOLED] and self.room_temperature:
+            self.cooled_by = float(opts[CONF_COOLED_BY])
         self.cond_rain = bool(opts[CONF_COND_RAIN])
+        self.rain_delay = timedelta(minutes=int(opts[CONF_RAIN_DELAY]))
         # Ruhezeit (Beginn, Ende) in Ortszeit; Ende vor Beginn = über Mitternacht
         self.quiet: tuple[time, time] | None = None
         if opts[CONF_COND_QUIET]:
@@ -509,6 +534,8 @@ class RoomManager:
                 "reason": w.reason,
                 "co2_armed": w.co2_armed,
                 "co2_reminded": w.co2_reminded,
+                "temperature": w.temperature,
+                "cooled_reminded": w.cooled_reminded,
             }
             for w in self.windows.values()
             if w.is_open
@@ -542,6 +569,8 @@ class RoomManager:
         watch.reason = old.reason
         watch.co2_armed = old.co2_armed
         watch.co2_reminded = old.co2_reminded
+        watch.temperature = old.temperature
+        watch.cooled_reminded = old.cooled_reminded
         watch.lost = level is None
         if old.reminded_at is None:
             watch.due = old.since + self.durations[old.level] if old.since else None
@@ -771,6 +800,8 @@ class RoomManager:
         watch.quiet_held = False
         watch.co2_armed = False
         watch.co2_reminded = False
+        watch.temperature = read_temperature(self.hass, self.room_temperature)
+        watch.cooled_reminded = False
         LOGGER.debug("%s: %s %s, Erinnerung ab %s", self.name, watch.entity_id, level.name, watch.due)
 
     def _closed(self, watch: WindowWatch) -> None:
@@ -793,6 +824,8 @@ class RoomManager:
         watch.quiet_held = False
         watch.co2_armed = False
         watch.co2_reminded = False
+        watch.temperature = None
+        watch.cooled_reminded = False
 
     # ------------------------------------------------------------------
     # Prüfen und erinnern
@@ -824,13 +857,24 @@ class RoomManager:
         remind_rain = remind or (active and self.quiet_rain)
         raining = self.cond_rain and is_raining(self.hass, self.rain_sensor)
         co2 = read_number(self.hass, self.co2_sensor)
+        indoor = read_temperature(self.hass, self.room_temperature)
         checked: tuple[bool, list[str]] | None = None  # erst bei Bedarf auswerten
+        rain_waits: list[datetime] = []  # Ende der Wartezeit nach dem Öffnen bei Regen
         for watch in self.windows.values():
             if not watch.is_open:
                 continue
+            if watch.temperature is None:
+                watch.temperature = indoor  # beim Öffnen ohne Wert: der erste danach
             if not raining:
                 watch.rain_reminded = False  # nächster Regen erinnert wieder
                 watch.rain_hinted = False
+            elif (
+                not watch.rain_reminded
+                and watch.since is not None
+                and (rain_from := watch.since + self.rain_delay) > now
+            ):
+                # Gerade erst geöffnet: Wer bei Regen öffnet, weiß es. Erst nach der Wartezeit.
+                rain_waits.append(rain_from)
             elif not watch.rain_reminded:
                 # Schützt der Rollladen, nur ein Hinweis (nicht in der Ruhezeit); endet der
                 # Schutz, solange es regnet, kommt die kritische Erinnerung
@@ -859,6 +903,22 @@ class RoomManager:
                         self._remind(
                             watch, REASON_CO2_LOW, now, self._co2_reason(co2, conditions), co2
                         )
+            if (
+                self.cooled_by is not None
+                and indoor is not None
+                and watch.temperature is not None
+                and not watch.cooled_reminded
+                and remind
+                and round(watch.temperature - indoor, 2) >= self.cooled_by
+            ):
+                # Einmal je Öffnen, sobald der Raum um cooled_by kälter ist als beim Öffnen
+                if checked is None:
+                    checked = self.check_conditions()
+                met, conditions = checked
+                if met:
+                    watch.cooled_reminded = True
+                    why = self._cooled_reason(watch.temperature, indoor, conditions)
+                    self._remind(watch, REASON_COOLED, now, why)
             if not active or watch.due is None or watch.due > now:
                 continue
             if quiet_until is not None:
@@ -881,6 +941,7 @@ class RoomManager:
         upcoming = [
             planned for w in open_windows if (planned := self._planned(w, now)) and planned > now
         ]
+        upcoming.extend(rain_waits)
         if quiet_until is not None and (open_windows or self.co2_high is not None):
             # z. B. Regen oder hohes CO₂, das in der Ruhezeit begann
             upcoming.append(quiet_until)
@@ -939,6 +1000,8 @@ class RoomManager:
                     "reason": REASON_CO2_HIGH,
                     "reason_text": why,
                     "count": None,
+                    "temperature_start": None,
+                    "temperature_change": None,
                     "co2": round(co2),
                 },
             )
@@ -985,7 +1048,9 @@ class RoomManager:
                 "cond_below": self.cond_below,
                 "outdoor_threshold": self.outdoor_threshold,
                 "cond_heating": self.cond_heating,
+                "cooled_by": self.cooled_by,
                 "cond_rain": self.cond_rain,
+                "rain_delay_minutes": _minutes(self.rain_delay),
                 "quiet": [t.strftime("%H:%M") for t in self.quiet] if self.quiet else None,
                 "quiet_rain": self.quiet_rain,
                 "co2_low": self.co2_low,
@@ -1018,6 +1083,8 @@ class RoomManager:
                     "quiet_held": w.quiet_held,
                     "co2_armed": w.co2_armed,
                     "co2_reminded": w.co2_reminded,
+                    "temperature": w.temperature,
+                    "cooled_reminded": w.cooled_reminded,
                     "lost": w.lost,
                     "reason": w.reason,
                 }
@@ -1060,6 +1127,20 @@ class RoomManager:
         parts.append(", ".join(conditions) if conditions else self._text("cond_none"))
         return "; ".join(parts)
 
+    def _cooled_reason(self, start: float, indoor: float, conditions: list[str]) -> str:
+        """Grund einer Erinnerung „abgekühlt“: Abfall, Temperaturen, Grenze, übrige Bedingungen."""
+        parts = [
+            self._text(
+                "reason_cooled",
+                difference=self._degrees(start - indoor, difference=True),
+                start=self._degrees(start),
+                indoor=self._degrees(indoor),
+                threshold=self._degrees(self.cooled_by or 0, difference=True),
+            )
+        ]
+        parts.append(", ".join(conditions) if conditions else self._text("cond_none"))
+        return "; ".join(parts)
+
     def _co2_reason(self, co2: float, conditions: list[str]) -> str:
         """Grund einer CO₂-Erinnerung: Grenze, Wert und die übrigen Bedingungen."""
         parts = [self._text("reason_co2_low", threshold=self.co2_low, co2=self._ppm(co2))]
@@ -1082,6 +1163,8 @@ class RoomManager:
         minutes = _minutes(now - watch.since) if watch.since else 0
         level_key = _level_key(watch.level)
         level_text = self._text(f"state_{level_key}")
+        indoor = read_temperature(self.hass, self.room_temperature)
+        start = watch.temperature
         event: dict[str, Any] = {
             "window": watch.entity_id,
             "window_name": window_name,
@@ -1090,6 +1173,13 @@ class RoomManager:
             "reason": reason,
             "reason_text": why,
             "count": watch.reminders,
+            # In der Einheit von HA; Änderung negativ = kälter als beim Öffnen
+            "temperature_start": None if start is None else self._value(start),
+            "temperature_change": (
+                None
+                if start is None or indoor is None
+                else self._value(indoor - start, difference=True)
+            ),
         }
         if reason == REASON_RAIN:
             message = self._text("rain", window=window_name, state=level_text)
@@ -1101,14 +1191,25 @@ class RoomManager:
                 "co2_low", window=window_name, state=level_text, co2=self._ppm(co2)
             )
             event["co2"] = round(co2)
+        elif reason == REASON_COOLED:
+            message = self._text(
+                "cooled", window=window_name, minutes=minutes, state=level_text
+            )
         else:
             message = self._text(
                 "timer", window=window_name, minutes=minutes, state=level_text
             )
-        self._announce(self._notification_id(watch.entity_id), message, event)
+        self._announce(self._notification_id(watch.entity_id), message, event, start)
 
-    def _announce(self, notification_id: str, message: str, event: dict[str, Any]) -> None:
-        """Ereignis auslösen und Nachrichten verschicken (Temperaturen hängen am Text).
+    def _announce(
+        self,
+        notification_id: str,
+        message: str,
+        event: dict[str, Any],
+        start: float | None = None,
+    ) -> None:
+        """Ereignis auslösen und Nachrichten verschicken (Temperaturen hängen am Text; start:
+        Raumtemperatur beim Öffnen, dann auch der Unterschied seitdem).
 
         Ereignis, Nachricht an die Handys und der neue Stand der Entitäten tragen denselben
         Context, eigens für die Erinnerungen dieser Prüfung. Sein Elternteil ist der Anlass der
@@ -1120,7 +1221,7 @@ class RoomManager:
                 parent_id=self._cause.id if self._cause is not None else None
             )
         context = self._reminder_context
-        if details := self._temperature_text():
+        if details := self._temperature_text(start):
             message = f"{message} {details}"
         title = self._text("title", room=self.name)
         level = event["level"] = self.levels[event["reason"]]
@@ -1221,11 +1322,24 @@ class RoomManager:
         except (KeyError, IndexError, ValueError):
             return template
 
-    def _temperature_text(self) -> str:
+    def _temperature_text(self, start: float | None = None) -> str:
+        """Temperaturen für das Ende der Nachricht; mit start (Raumtemperatur beim Öffnen) auch
+        der Unterschied seitdem, dann auch ohne Außentemperatur."""
         outdoor = read_temperature(self.hass, self.outdoor_temperature)
+        indoor = read_temperature(self.hass, self.room_temperature)
+        if indoor is not None and start is not None:
+            change = round(indoor - start, 1)
+            key = "indoor_same" if change == 0 else "indoor_warmer" if change > 0 else "indoor_cooler"
+            text = self._text(
+                key,
+                indoor=self._degrees(indoor),
+                difference=self._degrees(abs(change), difference=True),
+            )
+            if outdoor is None:
+                return self._text("temperature_indoor", indoor=text)
+            return self._text("temperatures", outdoor=self._degrees(outdoor), indoor=text)
         if outdoor is None:
             return ""
-        indoor = read_temperature(self.hass, self.room_temperature)
         if indoor is None:
             return self._text("temperature_outdoor", outdoor=self._degrees(outdoor))
         return self._text(
@@ -1235,13 +1349,18 @@ class RoomManager:
     def _ppm(self, value: float) -> str:
         return f"{value:.0f}"
 
-    def _degrees(self, celsius: float, *, difference: bool = False) -> str:
-        """Temperatur in °C (difference: Abstand) als Text in der Einheit von HA."""
+    def _value(self, celsius: float, *, difference: bool = False) -> float:
+        """Temperatur in °C (difference: Abstand) in der Einheit von HA, auf 0,1 gerundet."""
         unit = self.hass.config.units.temperature_unit
         value = TemperatureConverter.convert(celsius, UnitOfTemperature.CELSIUS, unit)
         if difference:  # Abstand: ohne Nullpunkt, z. B. 1 °C = 1,8 °F
             value -= TemperatureConverter.convert(0, UnitOfTemperature.CELSIUS, unit)
-        text = f"{value:.1f}"
+        return round(value, 1)
+
+    def _degrees(self, celsius: float, *, difference: bool = False) -> str:
+        """Temperatur in °C (difference: Abstand) als Text in der Einheit von HA."""
+        unit = self.hass.config.units.temperature_unit
+        text = f"{self._value(celsius, difference=difference):.1f}"
         if self.hass.config.language.startswith("de"):
             text = text.replace(".", ",")
         return f"{text} {unit}"

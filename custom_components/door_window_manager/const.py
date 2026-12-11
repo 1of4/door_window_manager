@@ -63,7 +63,13 @@ CONF_COLDER_MARGIN: Final = "colder_margin"
 CONF_COND_BELOW: Final = "cond_below"
 CONF_OUTDOOR_THRESHOLD: Final = "outdoor_threshold"
 CONF_COND_HEATING: Final = "cond_heating"
+# Raum seit dem Öffnen um so viel °C abgekühlt: sofort erinnern (wenn die übrigen Bedingungen
+# erfüllt sind), einmal je Öffnen. Nur mit Raumtemperatur.
+CONF_COND_COOLED: Final = "cond_cooled"
+CONF_COOLED_BY: Final = "cooled_by"
 CONF_COND_RAIN: Final = "cond_rain"
+# Regen: frühestens so viele Minuten nach dem Öffnen erinnern; wer bei Regen öffnet, weiß es
+CONF_RAIN_DELAY: Final = "rain_delay"
 # CO₂ in ppm: fällt er bei offenem Fenster unter den unteren Wert, sofort erinnern (wenn die
 # übrigen Bedingungen erfüllt sind); steigt er bei geschlossenen Fenstern über den oberen,
 # Lüften vorschlagen
@@ -86,7 +92,10 @@ CONDITION_KEYS: Final = (
     CONF_COND_BELOW,
     CONF_OUTDOOR_THRESHOLD,
     CONF_COND_HEATING,
+    CONF_COND_COOLED,
+    CONF_COOLED_BY,
     CONF_COND_RAIN,
+    CONF_RAIN_DELAY,
     CONF_COND_CO2_LOW,
     CONF_CO2_LOW,
     CONF_COND_CO2_HIGH,
@@ -111,7 +120,10 @@ DEFAULT_ROOM: Final[dict[str, Any]] = {
     CONF_COND_BELOW: False,
     CONF_OUTDOOR_THRESHOLD: 12.0,
     CONF_COND_HEATING: False,
+    CONF_COND_COOLED: False,
+    CONF_COOLED_BY: 2.0,
     CONF_COND_RAIN: False,
+    CONF_RAIN_DELAY: 5,
     CONF_COND_CO2_LOW: False,
     CONF_CO2_LOW: 600,
     CONF_COND_CO2_HIGH: False,
@@ -129,6 +141,7 @@ WINDOW_TILTED: Final = "tilted"
 # Ereignis bei jeder Erinnerung (für eigene Automationen)
 EVENT_REMINDER: Final = f"{DOMAIN}_reminder"
 REASON_TIMER: Final = "timer"
+REASON_COOLED: Final = "cooled"  # Raum seit dem Öffnen um cooled_by abgekühlt
 REASON_RAIN: Final = "rain"
 # Regen, aber das Fenster ist nur gekippt und sein Rollladen (laut CoverManager) höchstens auf
 # der Lüftungsposition: nur ein Hinweis
@@ -146,6 +159,7 @@ LEVELS: Final = (LEVEL_HINT, LEVEL_WARNING, LEVEL_CRITICAL)
 # Voreinstellung je Art; zugleich die Reihenfolge im Formular
 REASON_LEVELS: Final = {
     REASON_TIMER: LEVEL_WARNING,
+    REASON_COOLED: LEVEL_WARNING,
     REASON_RAIN: LEVEL_CRITICAL,
     REASON_RAIN_COVERED: LEVEL_HINT,
     REASON_CO2_LOW: LEVEL_HINT,

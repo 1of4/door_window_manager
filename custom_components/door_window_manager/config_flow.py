@@ -27,9 +27,11 @@ from .const import (
     CONF_COND_CO2_HIGH,
     CONF_COND_CO2_LOW,
     CONF_COND_COLDER,
+    CONF_COND_COOLED,
     CONF_COND_HEATING,
     CONF_COND_QUIET,
     CONF_COND_RAIN,
+    CONF_COOLED_BY,
     CONF_ENTRY_TYPE,
     CONF_HEATING,
     CONF_LEVELS,
@@ -42,6 +44,7 @@ from .const import (
     CONF_QUIET_END,
     CONF_QUIET_RAIN,
     CONF_QUIET_START,
+    CONF_RAIN_DELAY,
     CONF_RAIN_SENSOR,
     CONF_REPEAT_MINUTES,
     CONF_ROOM_TEMPERATURE,
@@ -354,7 +357,10 @@ def conditions_schema(values: Mapping[str, Any]) -> vol.Schema:
                 CONF_OUTDOOR_THRESHOLD, default=values[CONF_OUTDOOR_THRESHOLD]
             ): _degrees(-20, 30),
             vol.Required(CONF_COND_HEATING, default=values[CONF_COND_HEATING]): SWITCH_SELECTOR,
+            vol.Required(CONF_COND_COOLED, default=values[CONF_COND_COOLED]): SWITCH_SELECTOR,
+            vol.Required(CONF_COOLED_BY, default=values[CONF_COOLED_BY]): _degrees(0.5, 10),
             vol.Required(CONF_COND_RAIN, default=values[CONF_COND_RAIN]): SWITCH_SELECTOR,
+            vol.Required(CONF_RAIN_DELAY, default=values[CONF_RAIN_DELAY]): _minutes(0),
             vol.Required(CONF_COND_CO2_LOW, default=values[CONF_COND_CO2_LOW]): SWITCH_SELECTOR,
             vol.Required(CONF_CO2_LOW, default=values[CONF_CO2_LOW]): _ppm(),
             vol.Required(CONF_COND_CO2_HIGH, default=values[CONF_COND_CO2_HIGH]): SWITCH_SELECTOR,
@@ -385,6 +391,8 @@ def apply_rules(values: Mapping[str, Any], user_input: Mapping[str, Any]) -> dic
     new.update(user_input.get(SECTION_CONDITIONS) or {})
     new[CONF_COLDER_MARGIN] = float(new[CONF_COLDER_MARGIN])
     new[CONF_OUTDOOR_THRESHOLD] = float(new[CONF_OUTDOOR_THRESHOLD])
+    new[CONF_COOLED_BY] = float(new[CONF_COOLED_BY])
+    new[CONF_RAIN_DELAY] = int(new[CONF_RAIN_DELAY])
     new[CONF_CO2_LOW] = int(new[CONF_CO2_LOW])
     new[CONF_CO2_HIGH] = int(new[CONF_CO2_HIGH])
     return new
@@ -398,8 +406,9 @@ def conditions_errors(
     """Eingeschaltete Bedingungen brauchen ihre Entitäten.
 
     Raum: in seinen Werten; der Fehler steht am Feld der fehlenden Entität. Gruppe (members =
-    Optionen ihrer Räume): in jedem Raum, nur den CO₂-Sensor in mindestens einem (Räume ohne
-    bekommen keine CO₂-Nachrichten); der Fehler steht an den Räumen. Alle übrigen stehen über
+    Optionen ihrer Räume): in jedem Raum, nur den CO₂-Sensor und für „Raum abgekühlt“ die
+    Raumtemperatur in mindestens einem (Räume ohne bekommen diese Nachrichten nicht); der
+    Fehler steht an den Räumen. Alle übrigen stehen über
     dem Abschnitt „Bedingungen“: Das Frontend zeigt Fehler in einem Abschnitt nicht am Feld.
     Je Feld nur der erste.
     """
@@ -422,6 +431,8 @@ def conditions_errors(
         add(SECTION_CONDITIONS, "outdoor_missing")
     if values[CONF_COND_HEATING] and not all(room.get(CONF_HEATING) for room in rooms):
         add(CONF_HEATING, f"{prefix}heating_missing")
+    if values[CONF_COND_COOLED] and not any(room.get(CONF_ROOM_TEMPERATURE) for room in rooms):
+        add(CONF_ROOM_TEMPERATURE, f"{prefix}cooled_room_temperature_missing")
     if values[CONF_COND_RAIN] and not settings.get(CONF_RAIN_SENSOR):
         add(SECTION_CONDITIONS, "rain_missing")
     if (values[CONF_COND_CO2_LOW] or values[CONF_COND_CO2_HIGH]) and not any(
