@@ -66,11 +66,59 @@
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
           "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
+        },
+        "sections": {
+          "timer": {
+            "name": "Timer",
+            "description": "Der Timer startet, sobald ein Fenster offen oder gekippt ist. Wechselt es die Stellung, zählt die Frist der neuen Stellung ab dem Öffnen.",
+            "data": {
+              "open_minutes": "Erinnern nach (offen)",
+              "tilted_minutes": "Erinnern nach (gekippt)",
+              "repeat_minutes": "Wiederholen alle"
+            },
+            "data_description": {
+              "open_minutes": "Minuten, die ein Fenster ganz offen sein darf.",
+              "tilted_minutes": "Minuten, die ein Fenster gekippt sein darf.",
+              "repeat_minutes": "Ist das Fenster danach noch offen, erneut erinnern. 0 = nur einmal."
+            }
+          },
+          "conditions": {
+            "name": "Bedingungen",
+            "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
+            "data": {
+              "cond_colder": "Außen kälter als innen",
+              "colder_margin": "Mindestens kälter um",
+              "cond_below": "Außen unter Grenzwert",
+              "outdoor_threshold": "Grenzwert außen",
+              "cond_heating": "Heizung läuft",
+              "cond_rain": "Bei Regen sofort erinnern",
+              "cond_co2_low": "CO₂ gesunken: sofort erinnern",
+              "co2_low": "CO₂ unter",
+              "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
+              "co2_high": "CO₂ über",
+              "cond_quiet": "Ruhezeit",
+              "quiet_start": "Ruhezeit von",
+              "quiet_end": "Ruhezeit bis",
+              "quiet_rain": "Regen auch in der Ruhezeit"
+            },
+            "data_description": {
+              "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
+              "colder_margin": "Abstand für „Außen kälter als innen“.",
+              "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
+              "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
+              "cond_heating": "Die Heizung des Raums heizt gerade.",
+              "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+              "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
+              "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
+              "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
+              "co2_high": "Oberer CO₂-Wert in ppm.",
+              "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+              "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
+              "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
+              "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+            }
+          }
         }
-      },
-      "names": {
-        "title": "Namen",
-        "description": "So heißen die Fenster und Türen in den Nachrichten, z. B. „Fenster Bad“, wenn die Entität „Fenster Bad gekippt“ heißt. Vorgeschlagen ist der Anzeigename der Entität: Bleibt er stehen oder ist das Feld leer, folgt die Nachricht ihm, auch wenn er sich später ändert."
       },
       "group": {
         "title": "Gruppe",
@@ -82,56 +130,58 @@
         "data_description": {
           "name": "Name der Gruppe. Jeder Name nur einmal (auch nicht als Raum).",
           "members": "Jeder Raum kann nur in einer Gruppe sein. Erinnert wird nur, wenn die Überwachung des Raums und die der Gruppe an sind."
-        }
-      },
-      "timer": {
-        "title": "Timer",
-        "description": "Der Timer startet, sobald ein Fenster offen oder gekippt ist. Wechselt es die Stellung, zählt die Frist der neuen Stellung ab dem Öffnen.",
-        "data": {
-          "open_minutes": "Erinnern nach (offen)",
-          "tilted_minutes": "Erinnern nach (gekippt)",
-          "repeat_minutes": "Wiederholen alle"
         },
-        "data_description": {
-          "open_minutes": "Minuten, die ein Fenster ganz offen sein darf.",
-          "tilted_minutes": "Minuten, die ein Fenster gekippt sein darf.",
-          "repeat_minutes": "Ist das Fenster danach noch offen, erneut erinnern. 0 = nur einmal."
-        }
-      },
-      "conditions": {
-        "title": "Bedingungen",
-        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
-        "data": {
-          "cond_colder": "Außen kälter als innen",
-          "colder_margin": "Mindestens kälter um",
-          "cond_below": "Außen unter Grenzwert",
-          "outdoor_threshold": "Grenzwert außen",
-          "cond_heating": "Heizung läuft",
-          "cond_rain": "Bei Regen sofort erinnern",
-          "cond_co2_low": "CO₂ gesunken: sofort erinnern",
-          "co2_low": "CO₂ unter",
-          "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
-          "co2_high": "CO₂ über",
-          "cond_quiet": "Ruhezeit",
-          "quiet_start": "Ruhezeit von",
-          "quiet_end": "Ruhezeit bis",
-          "quiet_rain": "Regen auch in der Ruhezeit"
-        },
-        "data_description": {
-          "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
-          "colder_margin": "Abstand für „Außen kälter als innen“.",
-          "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
-          "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
-          "cond_heating": "Die Heizung des Raums heizt gerade.",
-          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
-          "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
-          "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
-          "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
-          "co2_high": "Oberer CO₂-Wert in ppm.",
-          "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
-          "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
-          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
-          "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+        "sections": {
+          "timer": {
+            "name": "Timer",
+            "description": "Der Timer startet, sobald ein Fenster offen oder gekippt ist. Wechselt es die Stellung, zählt die Frist der neuen Stellung ab dem Öffnen.",
+            "data": {
+              "open_minutes": "Erinnern nach (offen)",
+              "tilted_minutes": "Erinnern nach (gekippt)",
+              "repeat_minutes": "Wiederholen alle"
+            },
+            "data_description": {
+              "open_minutes": "Minuten, die ein Fenster ganz offen sein darf.",
+              "tilted_minutes": "Minuten, die ein Fenster gekippt sein darf.",
+              "repeat_minutes": "Ist das Fenster danach noch offen, erneut erinnern. 0 = nur einmal."
+            }
+          },
+          "conditions": {
+            "name": "Bedingungen",
+            "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
+            "data": {
+              "cond_colder": "Außen kälter als innen",
+              "colder_margin": "Mindestens kälter um",
+              "cond_below": "Außen unter Grenzwert",
+              "outdoor_threshold": "Grenzwert außen",
+              "cond_heating": "Heizung läuft",
+              "cond_rain": "Bei Regen sofort erinnern",
+              "cond_co2_low": "CO₂ gesunken: sofort erinnern",
+              "co2_low": "CO₂ unter",
+              "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
+              "co2_high": "CO₂ über",
+              "cond_quiet": "Ruhezeit",
+              "quiet_start": "Ruhezeit von",
+              "quiet_end": "Ruhezeit bis",
+              "quiet_rain": "Regen auch in der Ruhezeit"
+            },
+            "data_description": {
+              "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
+              "colder_margin": "Abstand für „Außen kälter als innen“.",
+              "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
+              "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
+              "cond_heating": "Die Heizung des Raums heizt gerade.",
+              "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+              "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
+              "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
+              "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
+              "co2_high": "Oberer CO₂-Wert in ppm.",
+              "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+              "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
+              "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
+              "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+            }
+          }
         }
       },
       "reconfigure": {
@@ -148,17 +198,17 @@
     "error": {
       "name_empty": "Bitte einen Namen eingeben.",
       "windows_missing": "Mindestens ein Fenster oder eine Tür auswählen.",
-      "room_temperature_missing": "Dafür braucht der Raum eine Raumtemperatur.",
-      "outdoor_missing": "Dafür in den Einstellungen eine Außentemperatur eintragen.",
-      "heating_missing": "Dafür braucht der Raum eine Heizung.",
-      "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen.",
+      "room_temperature_missing": "„Außen kälter als innen“ ist eingeschaltet, dafür braucht der Raum eine Raumtemperatur.",
+      "outdoor_missing": "„Außen kälter als innen“ und „Außen unter Grenzwert“ brauchen eine Außentemperatur: bitte in den Einstellungen eintragen.",
+      "heating_missing": "„Heizung läuft“ ist eingeschaltet, dafür braucht der Raum eine Heizung.",
+      "rain_missing": "„Bei Regen sofort erinnern“ braucht einen Regensensor: bitte in den Einstellungen eintragen.",
       "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
-      "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
-      "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
-      "co2_missing": "Dafür braucht der Raum einen CO₂-Sensor.",
-      "member_co2_missing": "Dafür braucht mindestens ein Raum der Gruppe einen CO₂-Sensor.",
-      "co2_order": "Der obere CO₂-Wert muss über dem unteren liegen.",
-      "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich.",
+      "member_room_temperature_missing": "„Außen kälter als innen“ ist eingeschaltet, dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
+      "member_heating_missing": "„Heizung läuft“ ist eingeschaltet, dafür braucht jeder Raum der Gruppe eine Heizung.",
+      "co2_missing": "Eine CO₂-Bedingung ist eingeschaltet, dafür braucht der Raum einen CO₂-Sensor.",
+      "member_co2_missing": "Eine CO₂-Bedingung ist eingeschaltet, dafür braucht mindestens ein Raum der Gruppe einen CO₂-Sensor.",
+      "co2_order": "„CO₂ über“ muss größer sein als „CO₂ unter“.",
+      "quiet_empty": "„Ruhezeit von“ und „Ruhezeit bis“ sind gleich.",
       "name_exists": "Ein Raum oder eine Gruppe mit diesem Namen existiert bereits."
     },
     "abort": {
@@ -225,11 +275,67 @@
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
           "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
+        },
+        "sections": {
+          "names": {
+            "name": "Namen",
+            "description": "So heißen die Fenster und Türen in den Nachrichten, z. B. „Fenster Bad“, wenn die Entität „Fenster Bad gekippt“ heißt. Vorgeschlagen ist der Anzeigename der Entität: Bleibt er stehen oder ist das Feld leer, folgt die Nachricht ihm, auch wenn er sich später ändert. Ein neu ausgewähltes Fenster erscheint hier beim nächsten Öffnen; bis dahin heißt es wie seine Entität."
+          },
+          "timer": {
+            "name": "Timer",
+            "description": "Der Timer startet, sobald ein Fenster offen oder gekippt ist. Wechselt es die Stellung, zählt die Frist der neuen Stellung ab dem Öffnen.",
+            "data": {
+              "open_minutes": "Erinnern nach (offen)",
+              "tilted_minutes": "Erinnern nach (gekippt)",
+              "repeat_minutes": "Wiederholen alle"
+            },
+            "data_description": {
+              "open_minutes": "Minuten, die ein Fenster ganz offen sein darf.",
+              "tilted_minutes": "Minuten, die ein Fenster gekippt sein darf.",
+              "repeat_minutes": "Ist das Fenster danach noch offen, erneut erinnern. 0 = nur einmal."
+            }
+          },
+          "conditions": {
+            "name": "Bedingungen",
+            "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
+            "data": {
+              "cond_colder": "Außen kälter als innen",
+              "colder_margin": "Mindestens kälter um",
+              "cond_below": "Außen unter Grenzwert",
+              "outdoor_threshold": "Grenzwert außen",
+              "cond_heating": "Heizung läuft",
+              "cond_rain": "Bei Regen sofort erinnern",
+              "cond_co2_low": "CO₂ gesunken: sofort erinnern",
+              "co2_low": "CO₂ unter",
+              "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
+              "co2_high": "CO₂ über",
+              "cond_quiet": "Ruhezeit",
+              "quiet_start": "Ruhezeit von",
+              "quiet_end": "Ruhezeit bis",
+              "quiet_rain": "Regen auch in der Ruhezeit"
+            },
+            "data_description": {
+              "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
+              "colder_margin": "Abstand für „Außen kälter als innen“.",
+              "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
+              "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
+              "cond_heating": "Die Heizung des Raums heizt gerade.",
+              "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+              "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
+              "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
+              "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
+              "co2_high": "Oberer CO₂-Wert in ppm.",
+              "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+              "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
+              "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
+              "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+            }
+          }
         }
       },
       "member": {
         "title": "Raum",
-        "description": "Timer und Bedingungen gibt die Gruppe „{group}“ vor. Hier stehen nur Fenster und Entitäten des Raums.",
+        "description": "Timer und Bedingungen gibt die Gruppe „{group}“ vor. Hier stehen nur Fenster, Entitäten und Namen des Raums.",
         "data": {
           "windows": "Fenster und Türen",
           "room_temperature": "Raumtemperatur",
@@ -243,11 +349,13 @@
           "heating": "Thermostat (heizt gerade) oder Binärsensor, Schalter, input_boolean („an“ = heizt). Nötig für „Heizung läuft“.",
           "co2_sensor": "CO₂-Sensor des Raums (ppm). Nötig für die CO₂-Bedingungen.",
           "owner": "Eine oder mehrere Personen in Home Assistant. Die Nachrichten dieses Raums gehen dann nur an ihre Geräte (die ihrer Tracker, z. B. Handy-App), je Person an die unter „Benachrichtigen“ in den Einstellungen, steht keins dort, an alle. Findet sich bei keiner ein Gerät, gehen sie an alle aus den Einstellungen."
+        },
+        "sections": {
+          "names": {
+            "name": "Namen",
+            "description": "So heißen die Fenster und Türen in den Nachrichten, z. B. „Fenster Bad“, wenn die Entität „Fenster Bad gekippt“ heißt. Vorgeschlagen ist der Anzeigename der Entität: Bleibt er stehen oder ist das Feld leer, folgt die Nachricht ihm, auch wenn er sich später ändert. Ein neu ausgewähltes Fenster erscheint hier beim nächsten Öffnen; bis dahin heißt es wie seine Entität."
+          }
         }
-      },
-      "names": {
-        "title": "Namen",
-        "description": "So heißen die Fenster und Türen in den Nachrichten, z. B. „Fenster Bad“, wenn die Entität „Fenster Bad gekippt“ heißt. Vorgeschlagen ist der Anzeigename der Entität: Bleibt er stehen oder ist das Feld leer, folgt die Nachricht ihm, auch wenn er sich später ändert."
       },
       "group": {
         "title": "Gruppe",
@@ -257,74 +365,76 @@
         },
         "data_description": {
           "members": "Jeder Raum kann nur in einer Gruppe sein. Erinnert wird nur, wenn die Überwachung des Raums und die der Gruppe an sind."
-        }
-      },
-      "timer": {
-        "title": "Timer",
-        "description": "Der Timer startet, sobald ein Fenster offen oder gekippt ist. Wechselt es die Stellung, zählt die Frist der neuen Stellung ab dem Öffnen.",
-        "data": {
-          "open_minutes": "Erinnern nach (offen)",
-          "tilted_minutes": "Erinnern nach (gekippt)",
-          "repeat_minutes": "Wiederholen alle"
         },
-        "data_description": {
-          "open_minutes": "Minuten, die ein Fenster ganz offen sein darf.",
-          "tilted_minutes": "Minuten, die ein Fenster gekippt sein darf.",
-          "repeat_minutes": "Ist das Fenster danach noch offen, erneut erinnern. 0 = nur einmal."
-        }
-      },
-      "conditions": {
-        "title": "Bedingungen",
-        "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
-        "data": {
-          "cond_colder": "Außen kälter als innen",
-          "colder_margin": "Mindestens kälter um",
-          "cond_below": "Außen unter Grenzwert",
-          "outdoor_threshold": "Grenzwert außen",
-          "cond_heating": "Heizung läuft",
-          "cond_rain": "Bei Regen sofort erinnern",
-          "cond_co2_low": "CO₂ gesunken: sofort erinnern",
-          "co2_low": "CO₂ unter",
-          "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
-          "co2_high": "CO₂ über",
-          "cond_quiet": "Ruhezeit",
-          "quiet_start": "Ruhezeit von",
-          "quiet_end": "Ruhezeit bis",
-          "quiet_rain": "Regen auch in der Ruhezeit"
-        },
-        "data_description": {
-          "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
-          "colder_margin": "Abstand für „Außen kälter als innen“.",
-          "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
-          "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
-          "cond_heating": "Die Heizung des Raums heizt gerade.",
-          "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
-          "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
-          "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
-          "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
-          "co2_high": "Oberer CO₂-Wert in ppm.",
-          "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
-          "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
-          "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
-          "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+        "sections": {
+          "timer": {
+            "name": "Timer",
+            "description": "Der Timer startet, sobald ein Fenster offen oder gekippt ist. Wechselt es die Stellung, zählt die Frist der neuen Stellung ab dem Öffnen.",
+            "data": {
+              "open_minutes": "Erinnern nach (offen)",
+              "tilted_minutes": "Erinnern nach (gekippt)",
+              "repeat_minutes": "Wiederholen alle"
+            },
+            "data_description": {
+              "open_minutes": "Minuten, die ein Fenster ganz offen sein darf.",
+              "tilted_minutes": "Minuten, die ein Fenster gekippt sein darf.",
+              "repeat_minutes": "Ist das Fenster danach noch offen, erneut erinnern. 0 = nur einmal."
+            }
+          },
+          "conditions": {
+            "name": "Bedingungen",
+            "description": "Erinnert wird nur, wenn alle eingeschalteten Bedingungen erfüllt sind. Sind sie bei Ablauf des Timers nicht erfüllt, kommt die Erinnerung, sobald sie es sind. Ohne Wert gilt eine Bedingung als erfüllt. In der Ruhezeit wird nicht erinnert (bei Regen nur, wenn „Regen auch in der Ruhezeit“ an ist); was in ihr fällig wird, kommt an ihrem Ende.",
+            "data": {
+              "cond_colder": "Außen kälter als innen",
+              "colder_margin": "Mindestens kälter um",
+              "cond_below": "Außen unter Grenzwert",
+              "outdoor_threshold": "Grenzwert außen",
+              "cond_heating": "Heizung läuft",
+              "cond_rain": "Bei Regen sofort erinnern",
+              "cond_co2_low": "CO₂ gesunken: sofort erinnern",
+              "co2_low": "CO₂ unter",
+              "cond_co2_high": "CO₂ hoch: Lüften vorschlagen",
+              "co2_high": "CO₂ über",
+              "cond_quiet": "Ruhezeit",
+              "quiet_start": "Ruhezeit von",
+              "quiet_end": "Ruhezeit bis",
+              "quiet_rain": "Regen auch in der Ruhezeit"
+            },
+            "data_description": {
+              "cond_colder": "Außentemperatur liegt mindestens um den folgenden Wert unter der Raumtemperatur.",
+              "colder_margin": "Abstand für „Außen kälter als innen“.",
+              "cond_below": "Außentemperatur liegt unter dem folgenden Grenzwert.",
+              "outdoor_threshold": "Grenzwert für „Außen unter Grenzwert“.",
+              "cond_heating": "Die Heizung des Raums heizt gerade.",
+              "cond_rain": "Beginnt es zu regnen, während ein Fenster offen oder gekippt ist, wird sofort erinnert, unabhängig von Timer und Bedingungen (in der Ruhezeit nur mit „Regen auch in der Ruhezeit“).",
+              "cond_co2_low": "Fällt CO₂ bei offenem Fenster unter den folgenden Wert, wird sofort erinnert, ohne auf den Timer zu warten, wenn die übrigen Bedingungen erfüllt sind. Einmal je Öffnen. Nur für Räume mit CO₂-Sensor.",
+              "co2_low": "Unterer CO₂-Wert in ppm (Außenluft hat etwa 420 ppm).",
+              "cond_co2_high": "Steigt CO₂ über den folgenden Wert, während alle Fenster des Raums zu sind, kommt einmal ein Vorschlag zum Lüften; erneut erst, wenn CO₂ wieder 100 ppm darunter liegt. Nur für Räume mit CO₂-Sensor.",
+              "co2_high": "Oberer CO₂-Wert in ppm.",
+              "cond_quiet": "In dieser Zeit keine Erinnerungen, bei Regen nur mit „Regen auch in der Ruhezeit“. Was in ihr fällig wird, kommt an ihrem Ende, wenn das Fenster dann noch offen ist und die Bedingungen erfüllt sind.",
+              "quiet_start": "Beginn der Ruhezeit, z. B. 22:00.",
+              "quiet_end": "Ende der Ruhezeit, z. B. 06:00 (vor dem Beginn = über Mitternacht).",
+              "quiet_rain": "Bei Regen wird auch in der Ruhezeit sofort erinnert (braucht „Bei Regen sofort erinnern“). Andere Erinnerungen warten weiter bis zum Ende der Ruhezeit."
+            }
+          }
         }
       }
     },
     "error": {
       "windows_missing": "Mindestens ein Fenster oder eine Tür auswählen.",
-      "room_temperature_missing": "Dafür braucht der Raum eine Raumtemperatur.",
-      "outdoor_missing": "Dafür in den Einstellungen eine Außentemperatur eintragen.",
-      "heating_missing": "Dafür braucht der Raum eine Heizung.",
-      "rain_missing": "Dafür in den Einstellungen einen Regensensor eintragen.",
+      "room_temperature_missing": "„Außen kälter als innen“ ist eingeschaltet, dafür braucht der Raum eine Raumtemperatur.",
+      "outdoor_missing": "„Außen kälter als innen“ und „Außen unter Grenzwert“ brauchen eine Außentemperatur: bitte in den Einstellungen eintragen.",
+      "heating_missing": "„Heizung läuft“ ist eingeschaltet, dafür braucht der Raum eine Heizung.",
+      "rain_missing": "„Bei Regen sofort erinnern“ braucht einen Regensensor: bitte in den Einstellungen eintragen.",
       "member_in_other_group": "Mindestens einer der Räume gehört schon zu einer anderen Gruppe.",
-      "member_room_temperature_missing": "Dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
-      "member_heating_missing": "Dafür braucht jeder Raum der Gruppe eine Heizung.",
-      "co2_missing": "Dafür braucht der Raum einen CO₂-Sensor.",
-      "member_co2_missing": "Dafür braucht mindestens ein Raum der Gruppe einen CO₂-Sensor.",
-      "co2_order": "Der obere CO₂-Wert muss über dem unteren liegen.",
+      "member_room_temperature_missing": "„Außen kälter als innen“ ist eingeschaltet, dafür braucht jeder Raum der Gruppe eine Raumtemperatur.",
+      "member_heating_missing": "„Heizung läuft“ ist eingeschaltet, dafür braucht jeder Raum der Gruppe eine Heizung.",
+      "co2_missing": "Eine CO₂-Bedingung ist eingeschaltet, dafür braucht der Raum einen CO₂-Sensor.",
+      "member_co2_missing": "Eine CO₂-Bedingung ist eingeschaltet, dafür braucht mindestens ein Raum der Gruppe einen CO₂-Sensor.",
+      "co2_order": "„CO₂ über“ muss größer sein als „CO₂ unter“.",
       "group_needs_room_temperature": "Die Gruppe prüft „Außen kälter als innen“, dafür braucht der Raum eine Raumtemperatur.",
       "group_needs_heating": "Die Gruppe prüft „Heizung läuft“, dafür braucht der Raum eine Heizung.",
-      "quiet_empty": "Beginn und Ende der Ruhezeit sind gleich."
+      "quiet_empty": "„Ruhezeit von“ und „Ruhezeit bis“ sind gleich."
     }
   },
   "entity": {

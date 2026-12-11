@@ -105,6 +105,12 @@ oder Regen brauchen, lassen sich sonst nicht einschalten. Alles außer dem Namen
 Gruppe: Eintrags-ID, Gerät und Entitäts-IDs bleiben, Gerät, Entitäten und Benachrichtigungen
 tragen danach den neuen Namen.
 
+Ein Raum und eine Gruppe stehen je auf einer Seite: oben Name und Entitäten, darunter die
+Abschnitte *Timer* und *Bedingungen* (aufgeklappt) und beim Ändern eines Raums *Namen*
+(eingeklappt). Fehlt für eine eingeschaltete Bedingung eine Entität, steht der Fehler am Feld
+der Entität (bei einer Gruppe an den Räumen); fehlt etwas aus den Einstellungen oder passen die
+Werte nicht zusammen, steht er über dem Abschnitt *Bedingungen*.
+
 **Einstellungen** (gelten für alle Räume, nur ein Eintrag; ändern sie sich, laden die Räume neu)
 
 | Feld | Bedeutung | Voreinstellung |
@@ -127,15 +133,16 @@ tragen danach den neuen Namen.
 | CO₂-Sensor | Optional, nötig für die CO₂-Bedingungen |
 | Besitzer | Optional, eine oder mehrere Personen: Die Nachrichten des Raums gehen nur an ihre Geräte (siehe *Besitzer*) |
 
-**Namen**
+**Namen** (Abschnitt, eingeklappt; nur beim Ändern über *Konfigurieren*)
 
 Je Fenster ein Feld (beschriftet mit der Entitäts-ID): So heißt das Fenster in Nachricht, Ereignis
 und Aktivität. Vorgeschlagen ist der Anzeigename der Entität. Bleibt er stehen oder ist das Feld
 leer, folgt die Nachricht ihm, auch wenn er sich später ändert. Beispiel: Heißt die Entität
 „Fenster Bad gekippt“, lautet die Nachricht sonst „Fenster Bad gekippt ist seit 30 min gekippt“;
-mit dem Namen „Fenster Bad“ heißt sie „Fenster Bad ist seit 30 min gekippt“.
+mit dem Namen „Fenster Bad“ heißt sie „Fenster Bad ist seit 30 min gekippt“. Ein neu
+ausgewähltes Fenster bekommt sein Feld beim nächsten Öffnen.
 
-**Timer**
+**Timer** (Abschnitt)
 
 | Feld | Bedeutung | Voreinstellung |
 |---|---|---|
@@ -143,7 +150,7 @@ mit dem Namen „Fenster Bad“ heißt sie „Fenster Bad ist seit 30 min gekipp
 | Erinnern nach (gekippt) | Minuten | 30 |
 | Wiederholen alle | Minuten, 0 = nur einmal | 15 |
 
-**Bedingungen**
+**Bedingungen** (Abschnitt)
 
 | Feld | Bedeutung | Voreinstellung |
 |---|---|---|
@@ -244,11 +251,12 @@ Die Wichtigkeit bestimmt Empfänger und Dringlichkeit:
 ## Gruppen
 
 Eine Gruppe ist ein eigener Eintrag (*Integration hinzufügen → DoorWindowManager → Gruppe*):
-Name, Räume, dann Timer und Bedingungen wie bei einem Raum.
+Name und Räume, darunter die Abschnitte Timer und Bedingungen wie bei einem Raum, alles auf
+einer Seite.
 
 - Die Gruppe gibt ihren Räumen **Timer und Bedingungen** vor. Fenster, Raumtemperatur, Heizung,
   CO₂-Sensor und Besitzer bleiben beim Raum. Jeder Raum kann nur in einer Gruppe sein.
-- *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster, Entitäten und Namen. Seine eigenen
+- *Konfigurieren* an einem Raum in einer Gruppe zeigt nur Fenster, Entitäten und *Namen*. Seine eigenen
   Timer und Bedingungen bleiben gespeichert und gelten wieder, wenn er die Gruppe verlässt.
 - Schaltet die Gruppe „Außen kälter als innen“ oder „Heizung läuft“ ein, braucht jeder ihrer
   Räume eine Raumtemperatur bzw. Heizung. Für die CO₂-Bedingungen genügt ein Raum mit
@@ -402,8 +410,12 @@ dem Context der auslösenden Zustandsänderung, wie es auch Template- und Gruppe
   Zeit ab dem letzten Speichern (bis zu 5 min vor dem Absturz).
 - Abstand und Grenzwert der Bedingungen werden in °C eingetragen, auch wenn Home Assistant in °F
   rechnet; die Nachrichten nennen sie in der Einheit von Home Assistant.
-- Auf der Seite *Namen* sind die Felder mit der Entitäts-ID beschriftet, nicht mit dem
-  Anzeigenamen: Home Assistant kann dort keine Beschriftung je Fenster übersetzen.
+- Im Abschnitt *Namen* sind die Felder mit der Entitäts-ID beschriftet, nicht mit dem
+  Anzeigenamen: Home Assistant kann dort keine Beschriftung je Fenster übersetzen. Ein gerade
+  hinzugefügtes Fenster erscheint dort erst beim nächsten Öffnen.
+- Fehler zu Feldern im Abschnitt *Bedingungen* (z. B. CO₂-Werte, Ruhezeit) stehen über dem
+  Abschnitt, nicht am Feld: Das Frontend von Home Assistant zeigt Fehler in einem Abschnitt nur
+  dort an.
 
 ## Fehlersuche
 
@@ -472,3 +484,41 @@ Beide Läufe müssen grün sein, mypy ohne Fehler. mypy läuft im Strict-Modus m
 für streng typisierte Integrationen (`[tool.mypy]` in `pyproject.toml`, Quality Scale Platin
 *strict-typing*), gegen die neuere Version. Ab HA 2026.x prüft HA Formulare mit probatio statt
 voluptuous; `compat.py` importiert probatio, wenn es da ist, sonst voluptuous.
+
+## Auf haos übertragen
+
+Die Integration liegt auf dem HA-Host (`haos`) unter
+`/homeassistant/custom_components/door_window_manager`, die Dateien gehören `root`. Übertragen
+wird per SSH (SSH-Add-on). Der SSH-Benutzer braucht `sudo` ohne Passwort (z. B. Gruppe `wheel`).
+Kopiert wird die Arbeitskopie: vorher den gewünschten Stand auschecken, `git status` sauber.
+
+Alle Schritte in Git Bash, im Projektordner:
+
+```bash
+HAOS=alex@haos
+DST=/homeassistant/custom_components/door_window_manager
+cd custom_components/door_window_manager
+
+# 1. Alle Dateien der Integration kopieren; jede erst als .new, dann umbenannt,
+#    damit HA nie eine halbe Datei liest
+for f in $(git ls-files .); do
+  ssh "$HAOS" "sudo mkdir -p '$DST/$(dirname "$f")' && sudo tee '$DST/$f.new' >/dev/null && sudo mv '$DST/$f.new' '$DST/$f'" < "$f"
+done
+
+# 2. Vergleichen: keine Ausgabe von diff = alles gleich
+ssh "$HAOS" "cd $DST && md5sum $(git ls-files . | tr '\n' ' ')" | diff - <(md5sum $(git ls-files .) | sed 's/ \*/  /')
+
+# 3. Konfiguration prüfen, dann Home Assistant Core neu starten
+#    (ha braucht eine Login-Shell für den Supervisor-Token)
+ssh "$HAOS" 'bash -lc "ha core check && ha core restart"'
+
+# 4. Nach dem Start: Meldungen der Integration im Log
+ssh "$HAOS" 'bash -lc "ha core logs --lines 500"' | grep door_window_manager
+```
+
+Danach unter *Einstellungen → Geräte & Dienste → DoorWindowManager* prüfen, dass alle Einträge
+geladen sind. Direkt nach dem Start steht für manche Fenster „… ohne Wert, bleibt closed“ im Log;
+die Fenster melden sich meist innerhalb von 1–2 min zurück. Batteriebetriebene Shelly-Kontakte
+schlafen und melden sich erst, wenn sich am Fenster etwas tut oder sie turnusmäßig aufwachen; bis
+dahin gilt ihre letzte bekannte Stellung. Ein offenes Fenster läuft nach dem Neustart mit seinem
+Timer weiter (siehe *So arbeitet die Integration*).

@@ -1570,13 +1570,12 @@ async def test_group_changes_reload_rooms(
 
     result = await _menu(hass, "group")
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "Obergeschoss", CONF_MEMBERS: [bad.entry_id]}
-    )
-    result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_OPEN_MINUTES: 10, CONF_TILTED_MINUTES: 20, CONF_REPEAT_MINUTES: 5},
+        _page(
+            {CONF_NAME: "Obergeschoss", CONF_MEMBERS: [bad.entry_id]},
+            timer={CONF_OPEN_MINUTES: 10, CONF_TILTED_MINUTES: 20, CONF_REPEAT_MINUTES: 5},
+        ),
     )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     group = result["result"]
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -1764,6 +1763,50 @@ async def _menu(hass: HomeAssistant, step: str) -> dict:
     )
 
 
+def _page(
+    fields: dict,
+    *,
+    rules: bool = True,
+    timer: dict | None = None,
+    conditions: dict | None = None,
+    names: dict | None = None,
+) -> dict:
+    """Eingabe einer Seite „Raum“, „Gruppe“ bzw. „member“: Felder oben, darunter die Abschnitte
+    (wie das Frontend sie schickt). rules: mit „Timer“ und „Bedingungen“."""
+    page = dict(fields)
+    if names is not None:
+        page["names"] = names
+    if rules:
+        page["timer"] = timer or {}
+        page["conditions"] = conditions or {}
+    return page
+
+
+def _key(result: dict, name: str):
+    (key,) = [k for k in result["data_schema"].schema if str(k) == name]
+    return key
+
+
+def _keys(result: dict) -> list[str]:
+    return [str(k) for k in result["data_schema"].schema]
+
+
+def _suggested(result: dict, part: str | None = None) -> dict:
+    """Vorschläge der Felder oben oder eines Abschnitts."""
+    schema = result["data_schema"] if part is None else result["data_schema"].schema[_key(result, part)].schema
+    return {
+        str(k): k.description["suggested_value"]
+        for k in schema.schema
+        if k.description and "suggested_value" in k.description
+    }
+
+
+def _defaults(result: dict, part: str) -> dict:
+    """Voreinstellungen der Felder eines Abschnitts."""
+    schema = result["data_schema"].schema[_key(result, part)].schema
+    return {str(k): k.default() for k in schema.schema}
+
+
 async def test_flow_settings(hass: HomeAssistant) -> None:
     result = await _menu(hass, "settings")
     assert result["step_id"] == "settings"
@@ -1793,51 +1836,57 @@ async def test_flow_settings(hass: HomeAssistant) -> None:
 
 
 async def test_flow_room(hass: HomeAssistant) -> None:
+    """Raum auf einer Seite: Name, Entitäten, Timer, Bedingungen. Fehlt eine Entität für eine
+    Bedingung, steht der Fehler an ihrem Feld; das Formular behält die Eingaben."""
     _states(hass)
     _settings(hass)
     result = await _menu(hass, "room")
     assert result["step_id"] == "room"
+    assert _keys(result) == [
+        CONF_NAME,
+        CONF_WINDOWS,
+        CONF_ROOM_TEMPERATURE,
+        CONF_HEATING,
+        CONF_CO2,
+        CONF_OWNER,
+        "timer",
+        "conditions",
+    ]
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "  ", CONF_WINDOWS: []}
+        result["flow_id"], _page({CONF_NAME: "  ", CONF_WINDOWS: []})
     )
     assert result["errors"] == {CONF_NAME: "name_empty", CONF_WINDOWS: "windows_missing"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: " Bad ", CONF_WINDOWS: [WINDOW]}
-    )
-    assert result["step_id"] == "names"
-    suggested = {str(k): k.description for k in result["data_schema"].schema}
-    assert suggested == {WINDOW: {"suggested_value": "Fenster Bad"}}
-    # Anzeigename unverändert: kein eigener Name, die Nachricht folgt der Entität
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {WINDOW: "Fenster Bad"}
-    )
-    assert result["step_id"] == "timer"
-
+    timer = {CONF_OPEN_MINUTES: 5.0, CONF_TILTED_MINUTES: 20.0, CONF_REPEAT_MINUTES: 0.0}
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_OPEN_MINUTES: 5.0, CONF_TILTED_MINUTES: 20.0, CONF_REPEAT_MINUTES: 0.0},
-    )
-    assert result["step_id"] == "conditions"
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_HEATING: True}
+        _page(
+            {CONF_NAME: " Bad ", CONF_WINDOWS: [WINDOW]},
+            timer=timer,
+            conditions={CONF_COND_COLDER: True, CONF_COND_HEATING: True},
+        ),
     )
     assert result["errors"] == {
-        CONF_COND_COLDER: "room_temperature_missing",
-        CONF_COND_HEATING: "heating_missing",
+        CONF_ROOM_TEMPERATURE: "room_temperature_missing",
+        CONF_HEATING: "heating_missing",
     }
+    assert _suggested(result)[CONF_NAME] == "Bad"
+    assert _defaults(result, "timer")[CONF_OPEN_MINUTES] == 5
+    assert _defaults(result, "conditions")[CONF_COND_COLDER] is True
 
-    # Das Formular behält die Eingaben; die beiden Bedingungen also wieder ausschalten
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {
-            CONF_COND_COLDER: False,
-            CONF_COND_HEATING: False,
-            CONF_COND_RAIN: True,
-            CONF_OUTDOOR_THRESHOLD: 10,
-        },
+        _page(
+            {CONF_NAME: "Bad", CONF_WINDOWS: [WINDOW]},
+            timer=timer,
+            conditions={
+                CONF_COND_COLDER: False,
+                CONF_COND_HEATING: False,
+                CONF_COND_RAIN: True,
+                CONF_OUTDOOR_THRESHOLD: 10,
+            },
+        ),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Bad"
@@ -1846,6 +1895,7 @@ async def test_flow_room(hass: HomeAssistant) -> None:
     assert options[CONF_WINDOWS] == [WINDOW]
     assert CONF_WINDOW_NAMES not in options
     assert CONF_ROOM_TEMPERATURE not in options
+    assert "timer" not in options and "conditions" not in options
     assert (options[CONF_OPEN_MINUTES], options[CONF_TILTED_MINUTES], options[CONF_REPEAT_MINUTES]) == (5, 20, 0)
     assert isinstance(options[CONF_OPEN_MINUTES], int)
     assert options[CONF_COND_RAIN] is True
@@ -1857,61 +1907,66 @@ async def test_flow_room(hass: HomeAssistant) -> None:
     # Gleicher Name nicht doppelt
     result = await _menu(hass, "room")
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "Bad", CONF_WINDOWS: [DOOR]}
+        result["flow_id"], _page({CONF_NAME: "Bad", CONF_WINDOWS: [DOOR]})
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
 
 async def test_flow_conditions_need_settings(hass: HomeAssistant) -> None:
-    """Außentemperatur und Regensensor kommen aus den Einstellungen."""
+    """Außentemperatur und Regensensor kommen aus den Einstellungen. Der Fehler steht über dem
+    Abschnitt „Bedingungen“, je Abschnitt der erste."""
     _states(hass)
     result = await _menu(hass, "room")
+    room = {CONF_NAME: "Bad", CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR}
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "Bad", CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR}
+        result["flow_id"],
+        _page(room, conditions={CONF_COND_COLDER: True, CONF_COND_BELOW: True, CONF_COND_RAIN: True}),
     )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})  # Namen
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})  # Timer
+    assert result["errors"] == {"conditions": "outdoor_missing"}
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_BELOW: True, CONF_COND_RAIN: True}
+        result["flow_id"],
+        _page(room, conditions={CONF_COND_COLDER: False, CONF_COND_BELOW: False}),
     )
-    assert result["errors"] == {
-        CONF_COND_COLDER: "outdoor_missing",
-        CONF_COND_BELOW: "outdoor_missing",
-        CONF_COND_RAIN: "rain_missing",
-    }
+    assert result["errors"] == {"conditions": "rain_missing"}
 
 
 async def test_options_flow_room(hass: HomeAssistant) -> None:
+    """Raum ändern auf einer Seite: Entitäten, Namen, Timer, Bedingungen."""
     _states(hass)
     room = _room(hass, **{CONF_HEATING: HEATING, CONF_COND_HEATING: True})
     await _start(hass, room)
 
     result = await hass.config_entries.options.async_init(room.entry_id)
     assert result["step_id"] == "room"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_WINDOWS: []}
-    )
-    assert result["errors"] == {CONF_WINDOWS: "windows_missing"}
+    assert _keys(result) == [
+        CONF_WINDOWS,
+        CONF_ROOM_TEMPERATURE,
+        CONF_HEATING,
+        CONF_CO2,
+        CONF_OWNER,
+        "names",
+        "timer",
+        "conditions",
+    ]
+    assert result["data_schema"].schema[_key(result, "names")].options == {"collapsed": True}
+    assert result["data_schema"].schema[_key(result, "conditions")].options == {"collapsed": False}
+    assert _defaults(result, "conditions")[CONF_COND_HEATING] is True
 
-    # Heizung leeren: dann muss auch die Bedingung aus
+    # Keine Fenster und Heizung geleert: dann muss auch die Bedingung aus
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], _page({CONF_WINDOWS: []}, names={})
+    )
+    assert result["errors"] == {CONF_WINDOWS: "windows_missing", CONF_HEATING: "heating_missing"}
+    entities = {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_OWNER: ["person.alex"]}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_OWNER: ["person.alex"]},
+        _page(entities, names={}, conditions={CONF_COND_HEATING: False, **_quiet("22:00:00", "22:00:00")}),
     )
-    assert result["step_id"] == "names"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    assert result["step_id"] == "timer"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    assert result["step_id"] == "conditions"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    assert result["errors"] == {CONF_COND_HEATING: "heating_missing"}
+    assert result["errors"] == {"conditions": "quiet_empty"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_COND_HEATING: False, **_quiet("22:00:00", "22:00:00")}
-    )
-    assert result["errors"] == {CONF_QUIET_END: "quiet_empty"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_COND_HEATING: False, **_quiet("22:30:00", "06:00:00")}
+        result["flow_id"],
+        _page(entities, names={}, conditions={CONF_COND_HEATING: False, **_quiet("22:30:00", "06:00:00")}),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -1952,6 +2007,7 @@ async def test_options_flow_settings(hass: HomeAssistant) -> None:
 
 
 async def test_flow_group(hass: HomeAssistant) -> None:
+    """Gruppe auf einer Seite; fehlt ihren Räumen eine Entität, steht der Fehler an den Räumen."""
     _states(hass)
     _settings(hass)
     bad = _room(hass)
@@ -1961,26 +2017,22 @@ async def test_flow_group(hass: HomeAssistant) -> None:
 
     result = await _menu(hass, "group")
     assert result["step_id"] == "group"
+    assert _keys(result) == [CONF_NAME, CONF_MEMBERS, "timer", "conditions"]
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: " ", CONF_MEMBERS: [bad.entry_id, kueche.entry_id]}
+        result["flow_id"], _page({CONF_NAME: " ", CONF_MEMBERS: [bad.entry_id, kueche.entry_id]})
     )
     assert result["errors"] == {CONF_MEMBERS: "member_in_other_group", CONF_NAME: "name_empty"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: " Obergeschoss ", CONF_MEMBERS: [bad.entry_id]}
-    )
-    assert result["step_id"] == "timer"
+    timer = {CONF_OPEN_MINUTES: 5.0, CONF_TILTED_MINUTES: 20.0, CONF_REPEAT_MINUTES: 0.0}
+    group = {CONF_NAME: " Obergeschoss ", CONF_MEMBERS: [bad.entry_id]}
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {CONF_OPEN_MINUTES: 5.0, CONF_TILTED_MINUTES: 20.0, CONF_REPEAT_MINUTES: 0.0},
+        _page(group, timer=timer, conditions={CONF_COND_COLDER: True, CONF_COND_HEATING: True}),
     )
-    assert result["step_id"] == "conditions"
+    assert result["errors"] == {CONF_MEMBERS: "member_heating_missing"}
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_HEATING: True}
-    )
-    assert result["errors"] == {CONF_COND_HEATING: "member_heating_missing"}
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_COND_COLDER: True, CONF_COND_HEATING: False}
+        result["flow_id"],
+        _page(group, timer=timer, conditions={CONF_COND_COLDER: True, CONF_COND_HEATING: False}),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Obergeschoss"
@@ -1998,13 +2050,14 @@ async def test_flow_group(hass: HomeAssistant) -> None:
     # Name eines Raums oder einer Gruppe nicht doppelt
     result = await _menu(hass, "group")
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "Bad"}
+        result["flow_id"], _page({CONF_NAME: "Bad"})
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
 
 async def test_options_flow_group(hass: HomeAssistant) -> None:
+    """Gruppe ändern auf einer Seite: Räume, Timer, Bedingungen."""
     _states(hass)
     _settings(hass)
     bad = _room(hass)
@@ -2015,20 +2068,15 @@ async def test_options_flow_group(hass: HomeAssistant) -> None:
 
     result = await hass.config_entries.options.async_init(og.entry_id)
     assert result["step_id"] == "group"
-    suggested = {str(k): k.description for k in result["data_schema"].schema}
-    assert suggested[CONF_MEMBERS] == {"suggested_value": [bad.entry_id]}
+    assert _keys(result) == [CONF_MEMBERS, "timer", "conditions"]
+    assert _suggested(result)[CONF_MEMBERS] == [bad.entry_id]
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_MEMBERS: [bad.entry_id, kueche.entry_id]}
+        result["flow_id"], _page({CONF_MEMBERS: [bad.entry_id, kueche.entry_id]})
     )
     assert result["errors"] == {CONF_MEMBERS: "member_in_other_group"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_MEMBERS: [bad.entry_id]}
+        result["flow_id"], _page({CONF_MEMBERS: [bad.entry_id]}, timer={CONF_TILTED_MINUTES: 7})
     )
-    assert result["step_id"] == "timer"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_TILTED_MINUTES: 7}
-    )
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert og.options[CONF_MEMBERS] == [bad.entry_id]
@@ -2038,17 +2086,14 @@ async def test_options_flow_group(hass: HomeAssistant) -> None:
     # Bedingung „außen kälter“ braucht in jedem Raum eine Raumtemperatur
     result = await hass.config_entries.options.async_init(eg.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_MEMBERS: [kueche.entry_id]}
+        result["flow_id"], _page({CONF_MEMBERS: [kueche.entry_id]}, conditions={CONF_COND_COLDER: True})
     )
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_COND_COLDER: True}
-    )
-    assert result["errors"] == {CONF_COND_COLDER: "member_room_temperature_missing"}
+    assert result["errors"] == {CONF_MEMBERS: "member_room_temperature_missing"}
 
 
 async def test_options_flow_member(hass: HomeAssistant) -> None:
-    """Raum in einer Gruppe: nur Fenster und Entitäten; eigene Timer bleiben gespeichert."""
+    """Raum in einer Gruppe: nur Entitäten und Namen auf einer Seite; eigene Timer bleiben
+    gespeichert. Ein neues Fenster bekommt sein Namensfeld beim nächsten Öffnen."""
     _states(hass)
     _settings(hass)
     bad = _room(hass, **{CONF_ROOM_TEMPERATURE: None})
@@ -2058,32 +2103,44 @@ async def test_options_flow_member(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_init(bad.entry_id)
     assert result["step_id"] == "member"
     assert result["description_placeholders"] == {"group": "Obergeschoss"}
+    assert _keys(result) == [
+        CONF_WINDOWS,
+        CONF_ROOM_TEMPERATURE,
+        CONF_HEATING,
+        CONF_CO2,
+        CONF_OWNER,
+        "names",
+    ]
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_WINDOWS: []}
+        result["flow_id"], _page({CONF_WINDOWS: []}, rules=False, names={})
     )
     assert result["errors"] == {CONF_WINDOWS: "windows_missing"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_WINDOWS: [WINDOW]}
+        result["flow_id"], _page({CONF_WINDOWS: [WINDOW]}, rules=False, names={})
     )
     assert result["errors"] == {
         CONF_ROOM_TEMPERATURE: "group_needs_room_temperature",
         CONF_HEATING: "group_needs_heating",
     }
+    entities = {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_HEATING: HEATING}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {CONF_WINDOWS: [WINDOW, DOOR], CONF_ROOM_TEMPERATURE: INDOOR, CONF_HEATING: HEATING},
-    )
-    assert result["step_id"] == "names"
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {DOOR: "Tür zum Balkon"}
+        result["flow_id"], _page(entities, rules=False, names={})
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert bad.options[CONF_WINDOWS] == [WINDOW, DOOR]
     assert bad.options[CONF_HEATING] == HEATING
-    assert bad.options[CONF_WINDOW_NAMES] == {DOOR: "Tür zum Balkon"}
     assert bad.options[CONF_TILTED_MINUTES] == DEFAULT_ROOM[CONF_TILTED_MINUTES]
     assert bad.runtime_data.durations[WindowLevel.TILTED] == timedelta(minutes=5)
+
+    result = await hass.config_entries.options.async_init(bad.entry_id)
+    assert _suggested(result, "names") == {WINDOW: "Fenster Bad", DOOR: "Balkontür"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], _page(entities, rules=False, names={DOOR: "Tür zum Balkon"})
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert bad.options[CONF_WINDOW_NAMES] == {DOOR: "Tür zum Balkon"}
 
 
 async def test_window_names(
@@ -2099,17 +2156,14 @@ async def test_window_names(
     room = _room(hass, **{CONF_WINDOWS: [WINDOW, DOOR]})
     await _start(hass, room)
 
-    async def names(windows: list[str], user_input: dict) -> dict:
-        """Options-Flow bis zur Seite „Namen“; gibt die Vorschläge zurück."""
+    async def names(windows: list[str], names: dict) -> dict:
+        """Raum ändern; gibt die Vorschläge im Abschnitt „Namen“ zurück."""
         result = await hass.config_entries.options.async_init(room.entry_id)
+        suggested = _suggested(result, "names")
         result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {CONF_WINDOWS: windows, CONF_ROOM_TEMPERATURE: INDOOR}
+            result["flow_id"],
+            _page({CONF_WINDOWS: windows, CONF_ROOM_TEMPERATURE: INDOOR}, names=names),
         )
-        assert result["step_id"] == "names"
-        suggested = {str(k): k.description["suggested_value"] for k in result["data_schema"].schema}
-        result = await hass.config_entries.options.async_configure(result["flow_id"], user_input)
-        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
         return suggested
@@ -2132,7 +2186,7 @@ async def test_window_names(
 
     # Tür entfernt, Feld geleert: kein eigener Name mehr
     suggested = await names([WINDOW], {})
-    assert suggested == {WINDOW: "Fenster Bad"}
+    assert suggested == {WINDOW: "Fenster Bad", DOOR: "Balkontür"}
     assert CONF_WINDOW_NAMES not in room.options
     assert room.runtime_data.window_name(WINDOW) == "Fenster Bad gekippt"
 
@@ -2145,35 +2199,22 @@ async def test_flow_co2(hass: HomeAssistant) -> None:
     kueche = _room(hass, "Küche", **{CONF_WINDOWS: [DOOR]})
     await _start(hass, bad)
 
-    async def conditions(entry: MockConfigEntry, room: dict) -> dict:
-        result = await hass.config_entries.options.async_init(entry.entry_id)
-        result = await hass.config_entries.options.async_configure(result["flow_id"], room)
-        result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-        return await hass.config_entries.options.async_configure(result["flow_id"], {})
+    async def room_page(entities: dict, conditions: dict) -> dict:
+        result = await hass.config_entries.options.async_init(bad.entry_id)
+        return await hass.config_entries.options.async_configure(
+            result["flow_id"], _page(entities, names={}, conditions=conditions)
+        )
 
-    result = await conditions(bad, {CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR})
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_COND_CO2_LOW: True, CONF_COND_CO2_HIGH: True}
-    )
-    assert result["errors"] == {
-        CONF_COND_CO2_LOW: "co2_missing",
-        CONF_COND_CO2_HIGH: "co2_missing",
-    }
+    co2_on = {CONF_COND_CO2_LOW: True, CONF_COND_CO2_HIGH: True}
+    result = await room_page({CONF_WINDOWS: [WINDOW], CONF_ROOM_TEMPERATURE: INDOOR}, co2_on)
+    assert result["errors"] == {CONF_CO2: "co2_missing"}
 
-    result = await conditions(bad, {CONF_WINDOWS: [WINDOW], CONF_CO2: CO2})
+    entities = {CONF_WINDOWS: [WINDOW], CONF_CO2: CO2}
+    result = await room_page(entities, {**co2_on, CONF_CO2_LOW: 1200})
+    assert result["errors"] == {"conditions": "co2_order"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {CONF_COND_CO2_LOW: True, CONF_CO2_LOW: 1200, CONF_COND_CO2_HIGH: True},
-    )
-    assert result["errors"] == {CONF_CO2_HIGH: "co2_order"}
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            CONF_COND_CO2_LOW: True,
-            CONF_CO2_LOW: 550.0,
-            CONF_COND_CO2_HIGH: True,
-            CONF_CO2_HIGH: 1300.0,
-        },
+        _page(entities, names={}, conditions={**co2_on, CONF_CO2_LOW: 550.0, CONF_CO2_HIGH: 1300.0}),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -2185,21 +2226,21 @@ async def test_flow_co2(hass: HomeAssistant) -> None:
     # Gruppe: mindestens ein Raum mit CO₂-Sensor
     result = await _menu(hass, "group")
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "Erdgeschoss", CONF_MEMBERS: [kueche.entry_id]}
+        result["flow_id"],
+        _page(
+            {CONF_NAME: "Erdgeschoss", CONF_MEMBERS: [kueche.entry_id]},
+            conditions={CONF_COND_CO2_HIGH: True},
+        ),
     )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_COND_CO2_HIGH: True}
-    )
-    assert result["errors"] == {CONF_COND_CO2_HIGH: "member_co2_missing"}
+    assert result["errors"] == {CONF_MEMBERS: "member_co2_missing"}
 
     result = await _menu(hass, "group")
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_NAME: "Obergeschoss", CONF_MEMBERS: [bad.entry_id, kueche.entry_id]}
-    )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_COND_CO2_HIGH: True}
+        result["flow_id"],
+        _page(
+            {CONF_NAME: "Obergeschoss", CONF_MEMBERS: [bad.entry_id, kueche.entry_id]},
+            conditions={CONF_COND_CO2_HIGH: True},
+        ),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -2209,11 +2250,10 @@ async def test_flow_co2(hass: HomeAssistant) -> None:
     # Raum ohne CO₂-Sensor in dieser Gruppe: kein Fehler, er bekommt nur keine CO₂-Nachrichten
     result = await hass.config_entries.options.async_init(kueche.entry_id)
     assert result["step_id"] == "member"
-    assert CONF_CO2 in {str(key) for key in result["data_schema"].schema}
+    assert CONF_CO2 in _keys(result)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_WINDOWS: [DOOR]}
+        result["flow_id"], _page({CONF_WINDOWS: [DOOR]}, rules=False, names={})
     )
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
@@ -2223,11 +2263,13 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
     steps = {}
     for flow in ("config", "options"):
         steps[(flow, "settings")] = config_flow.settings_schema(DEFAULT_SETTINGS)
-        steps[(flow, "room")] = config_flow.room_schema({}, with_name=flow == "config")
-        steps[(flow, "group")] = config_flow.group_schema(hass, with_name=flow == "config")
-        steps[(flow, "timer")] = config_flow.timer_schema(DEFAULT_ROOM)
-        steps[(flow, "conditions")] = config_flow.conditions_schema(DEFAULT_ROOM)
-    steps[("options", "member")] = config_flow.room_schema({}, with_name=False)
+        steps[(flow, "group")] = config_flow.group_schema(
+            hass, config_flow.DEFAULT_GROUP, with_name=flow == "config"
+        )
+    room_schema = config_flow.room_schema
+    steps[("config", "room")] = room_schema(hass, DEFAULT_ROOM, with_name=True, rules=True)
+    steps[("options", "room")] = room_schema(hass, DEFAULT_ROOM, names=True, rules=True)
+    steps[("options", "member")] = room_schema(hass, DEFAULT_ROOM, names=True)
     steps[("config", "reconfigure")] = config_flow.reconfigure_schema()
     member_errors = {
         "member_in_other_group",
@@ -2261,14 +2303,21 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             for key, part in sections.items():
                 part_texts = texts["sections"][key]
                 assert part_texts["name"] and part_texts["description"], f"{where}.{key}"
+                # Namen: Felder je Fenster (Entitäts-ID), ohne Texte
                 inner = {str(k) for k in part.schema.schema}
-                assert inner == set(part_texts["data"]), f"{where}.{key}.data"
-                assert inner == set(part_texts["data_description"]), f"{where}.{key}"
-                assert all(part_texts["data_description"].values()), f"{where}.{key}"
+                assert inner == set(part_texts.get("data", {})), f"{where}.{key}.data"
+                assert inner == set(part_texts.get("data_description", {})), f"{where}.{key}"
+                assert all(part_texts.get("data_description", {}).values()), f"{where}.{key}"
         assert set(strings["selector"]["level"]["options"]) == set(LEVELS), file.name
-        for flow in ("config", "options"):
-            names = strings[flow]["step"]["names"]
-            assert names["title"] and names["description"], f"{file.name}: {flow}.names"
+        # Raum und Gruppe je eine Seite (keine eigenen Seiten für Namen, Timer, Bedingungen)
+        assert set(strings["config"]["step"]) == {
+            "user",
+            "room",
+            "group",
+            "settings",
+            "reconfigure",
+        }, file.name
+        assert set(strings["options"]["step"]) == {"room", "member", "group", "settings"}, file.name
         assert set(strings["config"]["step"]["user"]["menu_options"]) == {"room", "group", "settings"}
         assert "{group}" in strings["options"]["step"]["member"]["description"], file.name
         assert set(strings["config"]["error"]) == errors | member_errors | {
@@ -2729,10 +2778,10 @@ async def test_several_owners(
 async def test_owner_form_and_values(hass: HomeAssistant) -> None:
     """Formular schlägt die Besitzer als Liste vor, auch einen bis 0.10.0 als Text gespeicherten."""
     for stored, expected in (("person.alex", ["person.alex"]), (["person.alex", "person.nila"], None)):
-        schema = config_flow.room_schema({CONF_OWNER: stored}, with_name=False)
+        schema = config_flow.room_schema(hass, {CONF_OWNER: stored})
         (key,) = [key for key in schema.schema if str(key) == CONF_OWNER]
         assert key.description["suggested_value"] == (expected or stored)
-    schema = config_flow.room_schema({}, with_name=False)
+    schema = config_flow.room_schema(hass, {})
     (key,) = [key for key in schema.schema if str(key) == CONF_OWNER]
     assert key.description["suggested_value"] is None
     assert room_owners(None) == room_owners("") == room_owners([]) == []

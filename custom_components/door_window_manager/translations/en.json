@@ -66,11 +66,59 @@
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
           "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
           "owner": "One or more persons in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app), per person to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device is found for any of them, they go to everyone in the settings."
+        },
+        "sections": {
+          "timer": {
+            "name": "Timer",
+            "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
+            "data": {
+              "open_minutes": "Remind after (open)",
+              "tilted_minutes": "Remind after (tilted)",
+              "repeat_minutes": "Repeat every"
+            },
+            "data_description": {
+              "open_minutes": "Minutes a window may be fully open.",
+              "tilted_minutes": "Minutes a window may be tilted.",
+              "repeat_minutes": "Remind again while the window is still open. 0 = only once."
+            }
+          },
+          "conditions": {
+            "name": "Conditions",
+            "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders (for rain only if \"Rain also during quiet time\" is on); anything due during it comes when it ends.",
+            "data": {
+              "cond_colder": "Colder outside than inside",
+              "colder_margin": "Colder by at least",
+              "cond_below": "Outside below threshold",
+              "outdoor_threshold": "Outdoor threshold",
+              "cond_heating": "Heating is running",
+              "cond_rain": "Remind immediately when it rains",
+              "cond_co2_low": "CO₂ dropped: remind right away",
+              "co2_low": "CO₂ below",
+              "cond_co2_high": "CO₂ high: suggest airing",
+              "co2_high": "CO₂ above",
+              "cond_quiet": "Quiet time",
+              "quiet_start": "Quiet time from",
+              "quiet_end": "Quiet time until",
+              "quiet_rain": "Rain also during quiet time"
+            },
+            "data_description": {
+              "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
+              "colder_margin": "Margin for \"Colder outside than inside\".",
+              "cond_below": "Outdoor temperature is below the following threshold.",
+              "outdoor_threshold": "Threshold for \"Outside below threshold\".",
+              "cond_heating": "The room's heating is currently heating.",
+              "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
+              "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
+              "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
+              "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
+              "co2_high": "Upper CO₂ value in ppm.",
+              "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
+              "quiet_start": "Start of the quiet time, e.g. 22:00.",
+              "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
+              "quiet_rain": "Remind immediately when it rains, even during quiet time (requires \"Remind immediately when it rains\"). Other reminders still wait until the quiet time ends."
+            }
+          }
         }
-      },
-      "names": {
-        "title": "Names",
-        "description": "How the windows and doors are called in the messages, e.g. \"Bathroom window\" if the entity is called \"Bathroom window tilted\". The entity's display name is suggested: if it is kept or the field is left empty, the message follows it, even if it changes later."
       },
       "group": {
         "title": "Group",
@@ -82,56 +130,58 @@
         "data_description": {
           "name": "Name of the group. Each name only once (also not as a room).",
           "members": "Each room can only be in one group. Reminders are sent only if monitoring is on for both the room and the group."
-        }
-      },
-      "timer": {
-        "title": "Timer",
-        "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
-        "data": {
-          "open_minutes": "Remind after (open)",
-          "tilted_minutes": "Remind after (tilted)",
-          "repeat_minutes": "Repeat every"
         },
-        "data_description": {
-          "open_minutes": "Minutes a window may be fully open.",
-          "tilted_minutes": "Minutes a window may be tilted.",
-          "repeat_minutes": "Remind again while the window is still open. 0 = only once."
-        }
-      },
-      "conditions": {
-        "title": "Conditions",
-        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders (for rain only if \"Rain also during quiet time\" is on); anything due during it comes when it ends.",
-        "data": {
-          "cond_colder": "Colder outside than inside",
-          "colder_margin": "Colder by at least",
-          "cond_below": "Outside below threshold",
-          "outdoor_threshold": "Outdoor threshold",
-          "cond_heating": "Heating is running",
-          "cond_rain": "Remind immediately when it rains",
-          "cond_co2_low": "CO₂ dropped: remind right away",
-          "co2_low": "CO₂ below",
-          "cond_co2_high": "CO₂ high: suggest airing",
-          "co2_high": "CO₂ above",
-          "cond_quiet": "Quiet time",
-          "quiet_start": "Quiet time from",
-          "quiet_end": "Quiet time until",
-          "quiet_rain": "Rain also during quiet time"
-        },
-        "data_description": {
-          "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
-          "colder_margin": "Margin for \"Colder outside than inside\".",
-          "cond_below": "Outdoor temperature is below the following threshold.",
-          "outdoor_threshold": "Threshold for \"Outside below threshold\".",
-          "cond_heating": "The room's heating is currently heating.",
-          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
-          "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
-          "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
-          "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
-          "co2_high": "Upper CO₂ value in ppm.",
-          "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
-          "quiet_start": "Start of the quiet time, e.g. 22:00.",
-          "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
-          "quiet_rain": "Remind immediately when it rains, even during quiet time (requires \"Remind immediately when it rains\"). Other reminders still wait until the quiet time ends."
+        "sections": {
+          "timer": {
+            "name": "Timer",
+            "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
+            "data": {
+              "open_minutes": "Remind after (open)",
+              "tilted_minutes": "Remind after (tilted)",
+              "repeat_minutes": "Repeat every"
+            },
+            "data_description": {
+              "open_minutes": "Minutes a window may be fully open.",
+              "tilted_minutes": "Minutes a window may be tilted.",
+              "repeat_minutes": "Remind again while the window is still open. 0 = only once."
+            }
+          },
+          "conditions": {
+            "name": "Conditions",
+            "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders (for rain only if \"Rain also during quiet time\" is on); anything due during it comes when it ends.",
+            "data": {
+              "cond_colder": "Colder outside than inside",
+              "colder_margin": "Colder by at least",
+              "cond_below": "Outside below threshold",
+              "outdoor_threshold": "Outdoor threshold",
+              "cond_heating": "Heating is running",
+              "cond_rain": "Remind immediately when it rains",
+              "cond_co2_low": "CO₂ dropped: remind right away",
+              "co2_low": "CO₂ below",
+              "cond_co2_high": "CO₂ high: suggest airing",
+              "co2_high": "CO₂ above",
+              "cond_quiet": "Quiet time",
+              "quiet_start": "Quiet time from",
+              "quiet_end": "Quiet time until",
+              "quiet_rain": "Rain also during quiet time"
+            },
+            "data_description": {
+              "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
+              "colder_margin": "Margin for \"Colder outside than inside\".",
+              "cond_below": "Outdoor temperature is below the following threshold.",
+              "outdoor_threshold": "Threshold for \"Outside below threshold\".",
+              "cond_heating": "The room's heating is currently heating.",
+              "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
+              "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
+              "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
+              "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
+              "co2_high": "Upper CO₂ value in ppm.",
+              "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
+              "quiet_start": "Start of the quiet time, e.g. 22:00.",
+              "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
+              "quiet_rain": "Remind immediately when it rains, even during quiet time (requires \"Remind immediately when it rains\"). Other reminders still wait until the quiet time ends."
+            }
+          }
         }
       },
       "reconfigure": {
@@ -148,17 +198,17 @@
     "error": {
       "name_empty": "Please enter a name.",
       "windows_missing": "Select at least one window or door.",
-      "room_temperature_missing": "This needs a room temperature.",
-      "outdoor_missing": "This needs an outdoor temperature in the settings.",
-      "heating_missing": "This needs a heating entity for the room.",
-      "rain_missing": "This needs a rain sensor in the settings.",
+      "room_temperature_missing": "\"Colder outside than inside\" is on, so the room needs a room temperature.",
+      "outdoor_missing": "\"Colder outside than inside\" and \"Outside below threshold\" need an outdoor temperature: please set it in the settings.",
+      "heating_missing": "\"Heating is running\" is on, so the room needs a heating.",
+      "rain_missing": "\"Remind immediately when it rains\" needs a rain sensor: please set it in the settings.",
       "member_in_other_group": "At least one of the rooms already belongs to another group.",
-      "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
-      "member_heating_missing": "Every room of the group needs a heating entity for this.",
-      "co2_missing": "The room needs a CO₂ sensor for this.",
-      "member_co2_missing": "At least one room of the group needs a CO₂ sensor for this.",
-      "co2_order": "The upper CO₂ value must be above the lower one.",
-      "quiet_empty": "Start and end of the quiet time are the same.",
+      "member_room_temperature_missing": "\"Colder outside than inside\" is on, so every room of the group needs a room temperature.",
+      "member_heating_missing": "\"Heating is running\" is on, so every room of the group needs a heating.",
+      "co2_missing": "A CO₂ condition is on, so the room needs a CO₂ sensor.",
+      "member_co2_missing": "A CO₂ condition is on, so at least one room of the group needs a CO₂ sensor.",
+      "co2_order": "\"CO₂ above\" must be greater than \"CO₂ below\".",
+      "quiet_empty": "\"Quiet time from\" and \"Quiet time until\" are the same.",
       "name_exists": "A room or group with this name already exists."
     },
     "abort": {
@@ -225,11 +275,67 @@
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
           "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
           "owner": "One or more persons in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app), per person to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device is found for any of them, they go to everyone in the settings."
+        },
+        "sections": {
+          "names": {
+            "name": "Names",
+            "description": "How the windows and doors are called in the messages, e.g. \"Bathroom window\" if the entity is called \"Bathroom window tilted\". The entity's display name is suggested: if it is kept or the field is left empty, the message follows it, even if it changes later. A newly selected window appears here the next time this page is opened; until then it is called like its entity."
+          },
+          "timer": {
+            "name": "Timer",
+            "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
+            "data": {
+              "open_minutes": "Remind after (open)",
+              "tilted_minutes": "Remind after (tilted)",
+              "repeat_minutes": "Repeat every"
+            },
+            "data_description": {
+              "open_minutes": "Minutes a window may be fully open.",
+              "tilted_minutes": "Minutes a window may be tilted.",
+              "repeat_minutes": "Remind again while the window is still open. 0 = only once."
+            }
+          },
+          "conditions": {
+            "name": "Conditions",
+            "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders (for rain only if \"Rain also during quiet time\" is on); anything due during it comes when it ends.",
+            "data": {
+              "cond_colder": "Colder outside than inside",
+              "colder_margin": "Colder by at least",
+              "cond_below": "Outside below threshold",
+              "outdoor_threshold": "Outdoor threshold",
+              "cond_heating": "Heating is running",
+              "cond_rain": "Remind immediately when it rains",
+              "cond_co2_low": "CO₂ dropped: remind right away",
+              "co2_low": "CO₂ below",
+              "cond_co2_high": "CO₂ high: suggest airing",
+              "co2_high": "CO₂ above",
+              "cond_quiet": "Quiet time",
+              "quiet_start": "Quiet time from",
+              "quiet_end": "Quiet time until",
+              "quiet_rain": "Rain also during quiet time"
+            },
+            "data_description": {
+              "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
+              "colder_margin": "Margin for \"Colder outside than inside\".",
+              "cond_below": "Outdoor temperature is below the following threshold.",
+              "outdoor_threshold": "Threshold for \"Outside below threshold\".",
+              "cond_heating": "The room's heating is currently heating.",
+              "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
+              "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
+              "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
+              "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
+              "co2_high": "Upper CO₂ value in ppm.",
+              "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
+              "quiet_start": "Start of the quiet time, e.g. 22:00.",
+              "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
+              "quiet_rain": "Remind immediately when it rains, even during quiet time (requires \"Remind immediately when it rains\"). Other reminders still wait until the quiet time ends."
+            }
+          }
         }
       },
       "member": {
         "title": "Room",
-        "description": "Timers and conditions are set by the group \"{group}\". Only the room's windows and entities are set here.",
+        "description": "Timers and conditions are set by the group \"{group}\". Only the room's windows, entities and names are set here.",
         "data": {
           "windows": "Windows and doors",
           "room_temperature": "Room temperature",
@@ -243,11 +349,13 @@
           "heating": "Thermostat (currently heating) or binary sensor, switch, input_boolean (\"on\" = heating). Needed for \"Heating is running\".",
           "co2_sensor": "CO₂ sensor of the room (ppm). Needed for the CO₂ conditions.",
           "owner": "One or more persons in Home Assistant. This room's messages then go only to their devices (those of their trackers, e.g. the mobile app), per person to the ones under \"Notify\" in the settings, or to all of them if none is listed there. If no device is found for any of them, they go to everyone in the settings."
+        },
+        "sections": {
+          "names": {
+            "name": "Names",
+            "description": "How the windows and doors are called in the messages, e.g. \"Bathroom window\" if the entity is called \"Bathroom window tilted\". The entity's display name is suggested: if it is kept or the field is left empty, the message follows it, even if it changes later. A newly selected window appears here the next time this page is opened; until then it is called like its entity."
+          }
         }
-      },
-      "names": {
-        "title": "Names",
-        "description": "How the windows and doors are called in the messages, e.g. \"Bathroom window\" if the entity is called \"Bathroom window tilted\". The entity's display name is suggested: if it is kept or the field is left empty, the message follows it, even if it changes later."
       },
       "group": {
         "title": "Group",
@@ -257,74 +365,76 @@
         },
         "data_description": {
           "members": "Each room can only be in one group. Reminders are sent only if monitoring is on for both the room and the group."
-        }
-      },
-      "timer": {
-        "title": "Timer",
-        "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
-        "data": {
-          "open_minutes": "Remind after (open)",
-          "tilted_minutes": "Remind after (tilted)",
-          "repeat_minutes": "Repeat every"
         },
-        "data_description": {
-          "open_minutes": "Minutes a window may be fully open.",
-          "tilted_minutes": "Minutes a window may be tilted.",
-          "repeat_minutes": "Remind again while the window is still open. 0 = only once."
-        }
-      },
-      "conditions": {
-        "title": "Conditions",
-        "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders (for rain only if \"Rain also during quiet time\" is on); anything due during it comes when it ends.",
-        "data": {
-          "cond_colder": "Colder outside than inside",
-          "colder_margin": "Colder by at least",
-          "cond_below": "Outside below threshold",
-          "outdoor_threshold": "Outdoor threshold",
-          "cond_heating": "Heating is running",
-          "cond_rain": "Remind immediately when it rains",
-          "cond_co2_low": "CO₂ dropped: remind right away",
-          "co2_low": "CO₂ below",
-          "cond_co2_high": "CO₂ high: suggest airing",
-          "co2_high": "CO₂ above",
-          "cond_quiet": "Quiet time",
-          "quiet_start": "Quiet time from",
-          "quiet_end": "Quiet time until",
-          "quiet_rain": "Rain also during quiet time"
-        },
-        "data_description": {
-          "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
-          "colder_margin": "Margin for \"Colder outside than inside\".",
-          "cond_below": "Outdoor temperature is below the following threshold.",
-          "outdoor_threshold": "Threshold for \"Outside below threshold\".",
-          "cond_heating": "The room's heating is currently heating.",
-          "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
-          "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
-          "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
-          "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
-          "co2_high": "Upper CO₂ value in ppm.",
-          "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
-          "quiet_start": "Start of the quiet time, e.g. 22:00.",
-          "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
-          "quiet_rain": "Remind immediately when it rains, even during quiet time (requires \"Remind immediately when it rains\"). Other reminders still wait until the quiet time ends."
+        "sections": {
+          "timer": {
+            "name": "Timer",
+            "description": "The timer starts as soon as a window is open or tilted. If it changes position, the time limit of the new position counts from the opening.",
+            "data": {
+              "open_minutes": "Remind after (open)",
+              "tilted_minutes": "Remind after (tilted)",
+              "repeat_minutes": "Repeat every"
+            },
+            "data_description": {
+              "open_minutes": "Minutes a window may be fully open.",
+              "tilted_minutes": "Minutes a window may be tilted.",
+              "repeat_minutes": "Remind again while the window is still open. 0 = only once."
+            }
+          },
+          "conditions": {
+            "name": "Conditions",
+            "description": "A reminder is only sent if all enabled conditions are met. If they are not met when the timer runs out, the reminder comes as soon as they are. A condition without a value counts as met. During quiet time there are no reminders (for rain only if \"Rain also during quiet time\" is on); anything due during it comes when it ends.",
+            "data": {
+              "cond_colder": "Colder outside than inside",
+              "colder_margin": "Colder by at least",
+              "cond_below": "Outside below threshold",
+              "outdoor_threshold": "Outdoor threshold",
+              "cond_heating": "Heating is running",
+              "cond_rain": "Remind immediately when it rains",
+              "cond_co2_low": "CO₂ dropped: remind right away",
+              "co2_low": "CO₂ below",
+              "cond_co2_high": "CO₂ high: suggest airing",
+              "co2_high": "CO₂ above",
+              "cond_quiet": "Quiet time",
+              "quiet_start": "Quiet time from",
+              "quiet_end": "Quiet time until",
+              "quiet_rain": "Rain also during quiet time"
+            },
+            "data_description": {
+              "cond_colder": "Outdoor temperature is at least the following value below the room temperature.",
+              "colder_margin": "Margin for \"Colder outside than inside\".",
+              "cond_below": "Outdoor temperature is below the following threshold.",
+              "outdoor_threshold": "Threshold for \"Outside below threshold\".",
+              "cond_heating": "The room's heating is currently heating.",
+              "cond_rain": "If it starts raining while a window is open or tilted, remind immediately, regardless of timer and conditions (during quiet time only with \"Rain also during quiet time\").",
+              "cond_co2_low": "If CO₂ drops below the following value while a window is open, remind right away without waiting for the timer, as long as the other conditions are met. Once per opening. Only for rooms with a CO₂ sensor.",
+              "co2_low": "Lower CO₂ value in ppm (outdoor air is about 420 ppm).",
+              "cond_co2_high": "If CO₂ rises above the following value while all windows of the room are closed, suggest airing once; again only after CO₂ is 100 ppm below it. Only for rooms with a CO₂ sensor.",
+              "co2_high": "Upper CO₂ value in ppm.",
+              "cond_quiet": "No reminders during this time, for rain only with \"Rain also during quiet time\". Anything due during it comes when it ends, if the window is still open and the conditions are met.",
+              "quiet_start": "Start of the quiet time, e.g. 22:00.",
+              "quiet_end": "End of the quiet time, e.g. 06:00 (before the start = across midnight).",
+              "quiet_rain": "Remind immediately when it rains, even during quiet time (requires \"Remind immediately when it rains\"). Other reminders still wait until the quiet time ends."
+            }
+          }
         }
       }
     },
     "error": {
       "windows_missing": "Select at least one window or door.",
-      "room_temperature_missing": "This needs a room temperature.",
-      "outdoor_missing": "This needs an outdoor temperature in the settings.",
-      "heating_missing": "This needs a heating entity for the room.",
-      "rain_missing": "This needs a rain sensor in the settings.",
+      "room_temperature_missing": "\"Colder outside than inside\" is on, so the room needs a room temperature.",
+      "outdoor_missing": "\"Colder outside than inside\" and \"Outside below threshold\" need an outdoor temperature: please set it in the settings.",
+      "heating_missing": "\"Heating is running\" is on, so the room needs a heating.",
+      "rain_missing": "\"Remind immediately when it rains\" needs a rain sensor: please set it in the settings.",
       "member_in_other_group": "At least one of the rooms already belongs to another group.",
-      "member_room_temperature_missing": "Every room of the group needs a room temperature for this.",
-      "member_heating_missing": "Every room of the group needs a heating entity for this.",
-      "co2_missing": "The room needs a CO₂ sensor for this.",
-      "member_co2_missing": "At least one room of the group needs a CO₂ sensor for this.",
-      "co2_order": "The upper CO₂ value must be above the lower one.",
+      "member_room_temperature_missing": "\"Colder outside than inside\" is on, so every room of the group needs a room temperature.",
+      "member_heating_missing": "\"Heating is running\" is on, so every room of the group needs a heating.",
+      "co2_missing": "A CO₂ condition is on, so the room needs a CO₂ sensor.",
+      "member_co2_missing": "A CO₂ condition is on, so at least one room of the group needs a CO₂ sensor.",
+      "co2_order": "\"CO₂ above\" must be greater than \"CO₂ below\".",
       "group_needs_room_temperature": "The group checks \"Colder outside than inside\", so the room needs a room temperature.",
       "group_needs_heating": "The group checks \"Heating is running\", so the room needs a heating entity.",
-      "quiet_empty": "Start and end of the quiet time are the same."
+      "quiet_empty": "\"Quiet time from\" and \"Quiet time until\" are the same."
     }
   },
   "entity": {
