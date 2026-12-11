@@ -132,6 +132,9 @@ GROUP_MONITORING = "switch.obergeschoss_monitoring"
 
 START = datetime(2026, 12, 8, 8, 0, tzinfo=dt_util.UTC)
 
+# Satz am Ende des Grunds: Raumtemperatur wie beim Öffnen (21 °C)
+SAME = ". Inside as warm as when opened (21.0 °C)"
+
 
 @pytest.fixture(autouse=True)
 def _start_time(freezer: FrozenDateTimeFactory) -> None:
@@ -278,13 +281,13 @@ async def test_reminder_tilted_with_repeat(
         "minutes": 30,
         "reason": REASON_TIMER,
         "level": LEVEL_WARNING,
-        "reason_text": "tilted for more than 30 min; no conditions",
+        "reason_text": "tilted for more than 30 min; no conditions" + SAME,
         "count": 1,
         "temperature_start": 21.0,
         "temperature_change": 0.0,
     }
     assert hass.states.get(REMINDER).attributes["reasons"] == {
-        WINDOW: "tilted for more than 30 min; no conditions"
+        WINDOW: "tilted for more than 30 min; no conditions" + SAME
     }
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
     info = hass.states.get(NEXT).attributes["open_windows"][WINDOW]
@@ -299,7 +302,9 @@ async def test_reminder_tilted_with_repeat(
     assert len(notify_calls) == 2
     assert events[1].data["count"] == 2
     assert events[1].data["state"] == "open"
-    assert events[1].data["reason_text"] == "reminder 2, repeated every 15 min; no conditions"
+    assert events[1].data["reason_text"] == (
+        "reminder 2, repeated every 15 min; no conditions" + SAME
+    )
 
     await _set(hass, WINDOW, "closed")
     assert hass.states.get(REMINDER).state == "off"
@@ -418,7 +423,7 @@ async def test_colder_waits_until_met(
     due = dt_util.as_local(START + timedelta(minutes=10)).strftime("%H:%M")
     reason = (
         f"open for more than 10 min; due since {due}, conditions met only now; "
-        "colder outside than inside (20.0 °C ≤ 21.0 °C − 1.0 °C)"
+        "colder outside than inside (outside 20.0 °C, inside 21.0 °C, at least 1.0 °C apart)" + SAME
     )
     assert hass.states.get(REMINDER).attributes["reasons"] == {WINDOW: reason}
     assert f"Grund: {reason}" in caplog.text
@@ -450,6 +455,7 @@ async def test_condition_without_value_counts_as_met(
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
         "open for more than 10 min; colder outside than inside: no value, counts as met, "
         "outside below 12.0 °C: no value, counts as met, heating: no value, counts as met"
+        + SAME
     )
 
 
@@ -467,7 +473,7 @@ async def test_below_threshold(
     await _set(hass, OUTDOOR, "11.5")
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
-        "open for more than 10 min; outside below 12.0 °C (11.5 °C)"
+        "open for more than 10 min; outside below 12.0 °C (11.5 °C)" + SAME
     )
 
 
@@ -484,7 +490,7 @@ async def test_heating(hass: HomeAssistant, freezer: FrozenDateTimeFactory, noti
     await _set(hass, HEATING, "heat", hvac_action="heating")
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
-        "open for more than 10 min; heating is on"
+        "open for more than 10 min; heating is on" + SAME
     )
 
 
@@ -506,7 +512,9 @@ async def test_rain_reminds_immediately(
         "as warm as when opened."
     )
     assert events[0].data["reason"] == REASON_RAIN
-    assert events[0].data["reason_text"] == "it is raining, regardless of timer and conditions"
+    assert events[0].data["reason_text"] == (
+        "it is raining, regardless of timer and conditions" + SAME
+    )
     assert hass.states.get(REMINDER).state == "on"
 
     await _advance(hass, freezer, 1)
@@ -560,7 +568,7 @@ async def test_quiet_time_overnight(
     assert len(notify_calls) == 2
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
         "tilted for more than 30 min; due since 00:30, quiet time 22:00–06:00; "
-        "colder outside than inside (5.0 °C ≤ 21.0 °C − 1.0 °C)"
+        "colder outside than inside (outside 5.0 °C, inside 21.0 °C, at least 1.0 °C apart)" + SAME
     )
     window = hass.states.get(NEXT).attributes["open_windows"][WINDOW]
     assert window["quiet"] is False
@@ -593,7 +601,7 @@ async def test_quiet_time_rain_override(
     assert len(notify_calls) == 1
     assert events[0].data["reason"] == REASON_RAIN
     assert events[0].data["reason_text"] == (
-        "it is raining, regardless of timer, conditions and quiet time"
+        "it is raining, regardless of timer, conditions and quiet time" + SAME
     )
 
     await _advance(hass, freezer, 31)  # Timer 00:30 fällt in die Ruhezeit
@@ -621,6 +629,7 @@ async def test_quiet_time_daytime(
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
         "open for more than 10 min; due since 00:10, quiet time 00:10–00:20; no conditions"
+        + SAME
     )
 
 
@@ -680,7 +689,8 @@ async def test_temperature_change_in_messages(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, notify_calls
 ) -> None:
     """Die Raumtemperatur beim Öffnen wird gemerkt (ohne Wert: der erste danach); jede Nachricht
-    nennt den Unterschied seitdem, auch ohne Außentemperatur."""
+    nennt den Unterschied seitdem, auch ohne Außentemperatur. Der Grund nennt ihn als eigenen
+    Satz am Ende."""
     hass.config.language = "de"
     _states(hass, indoor="unavailable")
     _settings(hass)
@@ -699,6 +709,10 @@ async def test_temperature_change_in_messages(
         21.5,
         -1.5,
     )
+    assert events[0].data["reason_text"] == (
+        "länger als 10 min offen; keine Bedingungen. Drinnen 1,5 °C kälter als beim Öffnen "
+        "(21,5 °C → 20,0 °C)"
+    )
 
     await _set(hass, OUTDOOR, "unavailable")
     await _set(hass, INDOOR, "22")
@@ -707,6 +721,10 @@ async def test_temperature_change_in_messages(
         "Fenster Bad ist seit 25 min offen. Drinnen 22,0 °C, 0,5 °C wärmer als beim Öffnen."
     )
     assert events[1].data["temperature_change"] == 0.5
+    assert events[1].data["reason_text"] == (
+        "2. Erinnerung, Wiederholung alle 15 min; keine Bedingungen. Drinnen 0,5 °C wärmer als "
+        "beim Öffnen (21,5 °C → 22,0 °C)"
+    )
 
 
 async def test_cooled_reminds_once_per_opening(
@@ -795,7 +813,7 @@ async def test_co2_low_reminds_once_per_opening(
         "Fenster Bad is open and CO₂ is down to 590 ppm: the air is fresh, the window can be "
         "closed. Outside 5.0 °C, inside 21.0 °C, as warm as when opened."
     )
-    reason = "CO₂ below 600 ppm (590 ppm); no conditions"
+    reason = "CO₂ below 600 ppm (590 ppm); no conditions" + SAME
     assert events[0].data == {
         "entry_id": events[0].data["entry_id"],
         "room": "Bad",
@@ -851,7 +869,8 @@ async def test_co2_low_waits_for_conditions(
     await _set(hass, OUTDOOR, "19")
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).attributes["reasons"][WINDOW] == (
-        "CO₂ below 600 ppm (590 ppm); colder outside than inside (19.0 °C ≤ 21.0 °C − 1.0 °C)"
+        "CO₂ below 600 ppm (590 ppm); colder outside than inside "
+        "(outside 19.0 °C, inside 21.0 °C, at least 1.0 °C apart)" + SAME
     )
 
 
@@ -1095,7 +1114,8 @@ async def test_german_texts(
     )
     assert hass.states.get("binary_sensor.bad_erinnerung").state == "on"
     assert hass.states.get("binary_sensor.bad_erinnerung").attributes["reasons"] == {
-        WINDOW: "länger als 30 min gekippt; keine Bedingungen"
+        WINDOW: "länger als 30 min gekippt; keine Bedingungen. Drinnen so warm wie beim Öffnen "
+        "(21,0 °C)"
     }
 
 
@@ -1108,6 +1128,10 @@ async def test_only_outdoor_temperature_known(
     await _set(hass, WINDOW, "open")
     await _advance(hass, freezer, 10)
     assert notify_calls[0].data["message"] == "Fenster Bad has been open for 10 min. Outside 5.0 °C."
+    # Ohne Raumtemperatur kein Satz zur Änderung im Grund
+    assert hass.states.get(REMINDER).attributes["reasons"] == {
+        WINDOW: "open for more than 10 min; no conditions"
+    }
     # Ohne Temperaturen: nur der Text
     await _set(hass, OUTDOOR, "unavailable")
     await _advance(hass, freezer, 15)
@@ -1134,8 +1158,9 @@ async def test_temperature_units(
         "opened."
     )
     assert events[0].data["reason_text"] == (
-        "open for more than 10 min; colder outside than inside (5.0 °C ≤ 21.0 °C − 1.0 °C), "
-        "outside below 12.0 °C (5.0 °C)"
+        "open for more than 10 min; colder outside than inside "
+        "(outside 5.0 °C, inside 21.0 °C, at least 1.0 °C apart), outside below 12.0 °C (5.0 °C)"
+        + SAME
     )
 
     hass.config.units = US_CUSTOMARY_SYSTEM
@@ -1151,8 +1176,9 @@ async def test_temperature_units(
         0.0,
     )
     assert events[1].data["reason_text"] == (
-        "open for more than 10 min; colder outside than inside (41.0 °F ≤ 69.8 °F − 1.8 °F), "
-        "outside below 53.6 °F (41.0 °F)"
+        "open for more than 10 min; colder outside than inside "
+        "(outside 41.0 °F, inside 69.8 °F, at least 1.8 °F apart), outside below 53.6 °F (41.0 °F). "
+        "Inside as warm as when opened (69.8 °F)"
     )
 
 
@@ -1270,7 +1296,7 @@ async def test_reload_keeps_reminder_state(
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).state == "on"
     assert hass.states.get(REMINDER).attributes["reasons"] == {
-        WINDOW: "tilted for more than 30 min; no conditions"
+        WINDOW: "tilted for more than 30 min; no conditions" + SAME
     }
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
 
@@ -1429,7 +1455,7 @@ async def test_restart_keeps_reminder_state(
     assert "nach Neustart übernommen" in caplog.text
     assert len(notify_calls) == 1
     assert hass.states.get(REMINDER).attributes["reasons"] == {
-        WINDOW: "tilted for more than 30 min; no conditions"
+        WINDOW: "tilted for more than 30 min; no conditions" + SAME
     }
     assert dt_util.parse_datetime(hass.states.get(NEXT).state) == START + timedelta(minutes=45)
 
@@ -2624,6 +2650,9 @@ async def test_translations_complete(hass: HomeAssistant) -> None:
             "reason_co2_low",
             "reason_co2_high",
             "reason_cooled",
+            "reason_cooler",
+            "reason_warmer",
+            "reason_same",
             "co2_low",
             "co2_high",
             "cond_none",
@@ -3257,6 +3286,7 @@ async def test_rain_covered(
     assert events[0].data["cover_position"] == 31
     assert events[0].data["reason_text"] == (
         "it is raining, but only tilted and the shutter is at 31 % (ventilation position 30 %)"
+        + SAME
     )
     assert notify_calls[-1].data["entity_id"] == [PHONE]  # Hinweis: keine Durchsage
     assert notify_calls[-1].data["message"].startswith(

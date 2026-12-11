@@ -356,12 +356,15 @@ automation:
 
 Zu jeder Erinnerung hält die Integration fest, warum sie gerade jetzt kam: welche Frist
 abgelaufen ist, ob sie auf die Bedingungen warten musste und welche Bedingungen mit welchen
-Werten erfüllt waren. Der Grund steht im Attribut `reasons` von `binary_sensor.<raum>_erinnerung`,
-im Feld `reason_text` des Ereignisses und im Log. Die Nachricht selbst bleibt kurz.
+Werten erfüllt waren. Hat der Raum eine Raumtemperatur, folgt als eigener Satz, wie sie sich
+seit dem Öffnen geändert hat (außer bei *Raum abgekühlt*, dort steht es schon im Grund). Der
+Grund steht im Attribut `reasons` von `binary_sensor.<raum>_erinnerung`, im Feld `reason_text`
+des Ereignisses und im Log. Die Nachricht selbst bleibt kurz.
 
 | Fall | Grund (Beispiel) |
 |---|---|
-| Erste Erinnerung | länger als 15 min gekippt; außen kälter als innen (-1,0 °C ≤ 19,7 °C − 1,0 °C) |
+| Erste Erinnerung | länger als 15 min gekippt; außen kälter als innen (außen -1,0 °C, innen 19,7 °C, mindestens 1,0 °C Abstand). Drinnen 1,3 °C kälter als beim Öffnen (21,0 °C → 19,7 °C) |
+| Raumtemperatur wie beim Öffnen | …. Drinnen so warm wie beim Öffnen (21,0 °C) |
 | Wiederholung | 2. Erinnerung, Wiederholung alle 10 min; außen kälter als innen (…) |
 | Auf Bedingungen gewartet | länger als 10 min offen; fällig seit 13:05, Bedingungen erst jetzt erfüllt; … |
 | Nach der Ruhezeit | länger als 15 min gekippt; fällig seit 23:10, Ruhezeit 22:00–06:00; … |

@@ -147,6 +147,11 @@ def _minutes(delta: timedelta) -> int:
     return int(delta.total_seconds() // 60)
 
 
+def _change_kind(change: float) -> str:
+    """Änderung der Raumtemperatur seit dem Öffnen (auf 0,1 gerundet): same, warmer, cooler."""
+    return "same" if change == 0 else "warmer" if change > 0 else "cooler"
+
+
 _LEVELS = {WINDOW_OPEN: WindowLevel.OPEN, WINDOW_TILTED: WindowLevel.TILTED}
 
 
@@ -1158,13 +1163,16 @@ class RoomManager:
     ) -> None:
         """Erinnerung an ein offenes Fenster; why: Grund als Text, co2: Wert bei REASON_CO2_LOW,
         cover: Position des Rollladens bei REASON_RAIN_COVERED."""
-        watch.reason = why
         window_name = self.window_name(watch.entity_id)
         minutes = _minutes(now - watch.since) if watch.since else 0
         level_key = _level_key(watch.level)
         level_text = self._text(f"state_{level_key}")
         indoor = read_temperature(self.hass, self.room_temperature)
         start = watch.temperature
+        if reason != REASON_COOLED and (change := self._change_text(start, indoor)):
+            # Eigener Satz am Ende; beim Abkühlen steht die Änderung schon im Grund
+            why = f"{why}. {change}"
+        watch.reason = why
         event: dict[str, Any] = {
             "window": watch.entity_id,
             "window_name": window_name,
@@ -1329,9 +1337,8 @@ class RoomManager:
         indoor = read_temperature(self.hass, self.room_temperature)
         if indoor is not None and start is not None:
             change = round(indoor - start, 1)
-            key = "indoor_same" if change == 0 else "indoor_warmer" if change > 0 else "indoor_cooler"
             text = self._text(
-                key,
+                f"indoor_{_change_kind(change)}",
                 indoor=self._degrees(indoor),
                 difference=self._degrees(abs(change), difference=True),
             )
@@ -1344,6 +1351,18 @@ class RoomManager:
             return self._text("temperature_outdoor", outdoor=self._degrees(outdoor))
         return self._text(
             "temperatures", outdoor=self._degrees(outdoor), indoor=self._degrees(indoor)
+        )
+
+    def _change_text(self, start: float | None, indoor: float | None) -> str:
+        """Satz für den Grund: Raumtemperatur jetzt gegenüber dem Öffnen; leer ohne beide Werte."""
+        if start is None or indoor is None:
+            return ""
+        change = round(indoor - start, 1)
+        return self._text(
+            f"reason_{_change_kind(change)}",
+            difference=self._degrees(abs(change), difference=True),
+            start=self._degrees(start),
+            indoor=self._degrees(indoor),
         )
 
     def _ppm(self, value: float) -> str:

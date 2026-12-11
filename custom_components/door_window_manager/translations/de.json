@@ -526,7 +526,7 @@
     "reason_waited": "fällig seit {time}, Bedingungen erst jetzt erfüllt",
     "reason_rain": "es regnet, unabhängig von Timer und Bedingungen",
     "cond_none": "keine Bedingungen",
-    "cond_colder": "außen kälter als innen ({outdoor} ≤ {indoor} − {margin})",
+    "cond_colder": "außen kälter als innen (außen {outdoor}, innen {indoor}, mindestens {margin} Abstand)",
     "cond_colder_unknown": "außen kälter als innen: kein Wert, gilt als erfüllt",
     "cond_below": "außen unter {threshold} ({outdoor})",
     "cond_below_unknown": "außen unter {threshold}: kein Wert, gilt als erfüllt",
@@ -540,6 +540,9 @@
     "reason_co2_low": "CO₂ unter {threshold} ppm ({co2} ppm)",
     "reason_co2_high": "CO₂ über {threshold} ppm ({co2} ppm), alle Fenster zu",
     "reason_cooled": "seit dem Öffnen um {difference} abgekühlt ({start} → {indoor}, ab {threshold})",
+    "reason_cooler": "Drinnen {difference} kälter als beim Öffnen ({start} → {indoor})",
+    "reason_warmer": "Drinnen {difference} wärmer als beim Öffnen ({start} → {indoor})",
+    "reason_same": "Drinnen so warm wie beim Öffnen ({indoor})",
     "logbook_reminder": "Erinnerung",
     "logbook_ventilate": "Lüften empfohlen"
   },

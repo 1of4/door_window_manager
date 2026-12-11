@@ -80,7 +80,10 @@ async def test_logbook_shows_reason(recorder_mock, hass: HomeAssistant) -> None:
     hass.states.async_set(WINDOW, "closed", {"friendly_name": "Fenster Bad"}, context=closed)
     await hass.async_block_till_done()
     await async_wait_recording_done(hass)
-    reason = "Fenster Bad: it is raining, regardless of timer and conditions"
+    reason = (
+        "Fenster Bad: it is raining, regardless of timer and conditions. "
+        "Inside as warm as when opened (21.0 °C)"
+    )
 
     # Aktivität des Raums (Gerät, Entität): Einträge der Erinnerung mit ihrem Anlass
     rows = await _logbook(hass, start, [REMINDER])
