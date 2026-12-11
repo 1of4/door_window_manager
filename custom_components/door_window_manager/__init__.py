@@ -8,7 +8,7 @@ from homeassistant.const import Platform
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers.start import async_at_started
 
-from .const import CO2_NOTIFICATION, CONF_WINDOWS, DOMAIN
+from .const import CO2_NOTIFICATION, CONF_WINDOWS, DOMAIN, SETTINGS_TITLE, SETTINGS_TITLE_OLD
 from .room import DATA_SNAPSHOTS, RoomManager, room_store
 from .room_group import GroupManager, async_link_room_device
 from .settings import (
@@ -26,6 +26,22 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.S
 # Laufzeitdaten; Räume lesen ihn und ihre Gruppe beim Laden und laden selbst neu, wenn
 # sich etwas davon ändert.
 type DoorWindowManagerConfigEntry = ConfigEntry[RoomManager | GroupManager | None]
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> bool:
+    """Einträge älterer Versionen übernehmen.
+
+    1.2: Der Eintrag „Einstellungen“ heißt „⚙️ Einstellungen“ und steht so oben in der Liste;
+    einen selbst vergebenen Titel behält er. Einmalig: Wer ihn danach zurück umbenennt, bleibt dabei.
+    """
+    if entry.version > 1:
+        return False  # von einer neueren Version angelegt
+    if entry.minor_version < 2:
+        title = entry.title
+        if is_settings(entry) and title == SETTINGS_TITLE_OLD:
+            title = SETTINGS_TITLE
+        hass.config_entries.async_update_entry(entry, title=title, minor_version=2)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DoorWindowManagerConfigEntry) -> bool:

@@ -88,6 +88,7 @@ from custom_components.door_window_manager.const import (
     REASON_RAIN_COVERED,
     REASON_TIMER,
     SETTINGS_TITLE,
+    SETTINGS_TITLE_OLD,
     SETTINGS_UNIQUE_ID,
 )
 from custom_components.door_window_manager.room import (
@@ -1820,7 +1821,8 @@ async def test_flow_settings(hass: HomeAssistant) -> None:
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == SETTINGS_TITLE
+    assert result["title"] == SETTINGS_TITLE == "⚙️ Einstellungen"
+    assert result["result"].minor_version == 2
     assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_SETTINGS}
     assert result["options"] == {
         CONF_OUTDOOR_TEMPERATURE: OUTDOOR,
@@ -1833,6 +1835,35 @@ async def test_flow_settings(hass: HomeAssistant) -> None:
     result = await _menu(hass, "settings")
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "settings_exists"
+
+
+async def test_migrate_settings_title(hass: HomeAssistant) -> None:
+    """1.2: „Einstellungen“ heißt „⚙️ Einstellungen“ und steht so oben in der Liste (das Frontend
+    sortiert nach Titel). Nur der Eintrag „Einstellungen“, nur einmal, eigene Titel bleiben."""
+    _states(hass)
+    settings = _settings(hass)
+    hass.config_entries.async_update_entry(settings, title=SETTINGS_TITLE_OLD)
+    room = _room(hass, SETTINGS_TITLE_OLD)
+    future = _room(hass, "Zukunft")
+    hass.config_entries.async_update_entry(future, version=2)
+    assert settings.minor_version == room.minor_version == 1
+    await _start(hass, room)
+    assert settings.title == SETTINGS_TITLE
+    assert room.title == SETTINGS_TITLE_OLD
+    assert settings.minor_version == room.minor_version == 2
+    assert room.state is ConfigEntryState.LOADED
+    assert future.state is ConfigEntryState.MIGRATION_ERROR
+
+    # Danach zurück umbenannt: bleibt so
+    hass.config_entries.async_update_entry(settings, title=SETTINGS_TITLE_OLD)
+    assert await hass.config_entries.async_reload(settings.entry_id)
+    assert settings.title == SETTINGS_TITLE_OLD
+
+    # Vor dem Update selbst umbenannt: bleibt so
+    hass.config_entries.async_update_entry(settings, title="Allgemein", minor_version=1)
+    assert await hass.config_entries.async_reload(settings.entry_id)
+    assert (settings.title, settings.minor_version) == ("Allgemein", 2)
+    assert settings.state is ConfigEntryState.LOADED
 
 
 async def test_flow_room(hass: HomeAssistant) -> None:

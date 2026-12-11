@@ -16,7 +16,10 @@ ENTRY_TYPE_ROOM: Final = "room"
 ENTRY_TYPE_GROUP: Final = "group"
 ENTRY_TYPE_SETTINGS: Final = "settings"
 SETTINGS_UNIQUE_ID: Final = "settings"
-SETTINGS_TITLE: Final = "Einstellungen"
+# Mit Zahnrad: Das Frontend sortiert die Einträge nach Titel, Symbole vor Ziffern und Buchstaben;
+# so stehen die Einstellungen oben. Bis 0.15.0 hieß der Eintrag „Einstellungen“ (Migration 1.2).
+SETTINGS_TITLE: Final = "⚙️ Einstellungen"
+SETTINGS_TITLE_OLD: Final = "Einstellungen"
 
 # Einstellungen (gelten für alle Räume)
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"

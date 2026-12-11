@@ -450,6 +450,7 @@ class DoorWindowManagerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Einstellungen, einen Raum oder eine Gruppe anlegen."""
 
     VERSION = 1
+    MINOR_VERSION = 2  # 1.2: Titel „⚙️ Einstellungen“ (siehe async_migrate_entry)
 
     @staticmethod
     @callback

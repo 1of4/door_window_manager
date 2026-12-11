@@ -113,6 +113,10 @@ Werte nicht zusammen, steht er über dem Abschnitt *Bedingungen*.
 
 **Einstellungen** (gelten für alle Räume, nur ein Eintrag; ändern sie sich, laden die Räume neu)
 
+Der Eintrag heißt „⚙️ Einstellungen“: Home Assistant sortiert die Einträge nach Titel, so steht er
+oben. Ein Eintrag „Einstellungen“ aus Version 0.15.0 oder älter wird beim Update einmal
+umbenannt; einen selbst vergebenen Titel (*⋮ → Umbenennen*) behält er.
+
 | Feld | Bedeutung | Voreinstellung |
 |---|---|---|
 | Außentemperatur | Sensor oder Wetter-Entität | – |
